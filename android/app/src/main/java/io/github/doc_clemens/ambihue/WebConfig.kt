@@ -173,7 +173,8 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val j = r.json()
             if (j.optBoolean("save") && Calibration.light != null) {
                 val l = prefs.lights
-                l.put(Calibration.light, JSONObject().put("leftCm", Calibration.leftCm.toDouble()).put("rightCm", Calibration.rightCm.toDouble())
+                val o = l.optJSONObject(Calibration.light) ?: JSONObject()
+                l.put(Calibration.light, o.put("leftCm", Calibration.leftCm.toDouble()).put("rightCm", Calibration.rightCm.toDouble())
                     .put("lengthCm", (Calibration.leftCm + Calibration.rightCm).toDouble()).put("fade", true))
                 prefs.lights = l
             }

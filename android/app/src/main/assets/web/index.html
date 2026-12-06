@@ -511,6 +511,12 @@ async function calibrate(name, left0, right0, back) {
       <button class="btn soft mini" id="sl">⟵</button><button class="btn soft mini" id="sr">⟶</button>
       <span class="muted" style="font-size:14px;align-self:center">${T("ganzen Strip verschieben", "shift whole strip")}</span></div>
   </div>
+  <h2 style="margin-top:22px">${T("Unterteilungen", "Sections")}</h2>
+  <div class="card">
+    <div class="seg" id="pts"><button data-v="3">3</button><button data-v="5">5</button></div>
+    <p style="margin:10px 0 0;font-size:14px">${T("<b>3</b>: Hue-Entertainment-Stream, sehr schnell (~25 Updates/s).<br><b>5</b>: feinere Farbverläufe über die normale Hue-Steuerung, etwas träger (~5 Updates/s).",
+      "<b>3</b>: Hue entertainment stream, very fast (~25 updates/s).<br><b>5</b>: finer colour gradients via normal Hue control, a bit slower (~5 updates/s).")}</p>
+  </div>
   <div class="note" id="seghint"></div>
   <button class="btn" id="save">${T("Sichern", "Save")}</button>
   <button class="btn ghost" id="cancel">${T("Abbrechen", "Cancel")}</button>`);
@@ -530,12 +536,15 @@ async function calibrate(name, left0, right0, back) {
       const u = (a + b) / 2 / half, f = Math.max(.15, fadeAt(u, uL, uR)), c = bandAt(u);
       segsSvg += `<rect x="${X(a) + 1.5}" y="236" width="${Math.max(1, X(b) - X(a) - 3)}" height="26" rx="8" fill="rgb(${c.map(v => Math.round(v * f)).join(",")})"/>`;
     }
+    const sx = X(-half), sw = X(half) - X(-half);
     document.getElementById("pv").innerHTML = `
-      <rect x="${X(-half) - 10}" y="10" width="${X(half) - X(-half) + 20}" height="190" rx="12" fill="#111"/>${bands}
-      <rect x="${X(-6)}" y="200" width="${X(6) - X(-6)}" height="22" fill="#333"/>
-      <line x1="${X(-half)}" y1="200" x2="${X(-half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
-      <line x1="${X(half)}" y1="200" x2="${X(half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
-      <rect x="${X(-left)}" y="230" width="${X(right) - X(-left)}" height="38" rx="12" fill="var(--field)" stroke="var(--line)"/>${segsSvg}`;
+      <defs><clipPath id="scr"><rect x="${sx}" y="22" width="${sw}" height="166" rx="8"/></clipPath></defs>
+      <rect x="${sx - 12}" y="10" width="${sw + 24}" height="190" rx="18" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>
+      <g clip-path="url(#scr)" opacity=".92">${bands}</g>
+      <rect x="${X(-22)}" y="200" width="${X(22) - X(-22)}" height="10" rx="5" fill="var(--line)"/>
+      <line x1="${X(-half)}" y1="214" x2="${X(-half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
+      <line x1="${X(half)}" y1="214" x2="${X(half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
+      <rect x="${X(-left)}" y="230" width="${X(right) - X(-left)}" height="38" rx="14" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>${segsSvg}`;
     const fill = document.getElementById("fill");
     fill.style.left = `calc(14px + (100% - 28px) * ${(span - left) / (2 * span)})`;
     fill.style.width = `calc((100% - 28px) * ${(left + right) / (2 * span)})`;
@@ -572,6 +581,15 @@ async function calibrate(name, left0, right0, back) {
   on("save", "click", () => finish(true));
   on("cancel", "click", () => finish(false));
   window.onpagehide = () => { if (!done) navigator.sendBeacon("/api/calibrate/stop?t=" + encodeURIComponent(token), JSON.stringify({ save: false })); };
+  const ptsMode = () => ((S.lights || {})[name] || {}).points === 3 ? 3 : 5;
+  const markPts = () => document.querySelectorAll("#pts button").forEach(b => b.classList.toggle("on", +b.dataset.v === ptsMode()));
+  markPts();
+  document.querySelectorAll("#pts button").forEach(b => b.onclick = async () => {
+    const l = Object.assign({}, S.lights || {}); l[name] = Object.assign({}, l[name] || {}, { points: +b.dataset.v });
+    await api("settings", { lights: l }); await refresh(); markPts();
+    segs = +b.dataset.v; draw();
+    setTimeout(() => { sendT = 0; send(); }, 1500);
+  });
   draw(); send();
   timers.push(setInterval(() => { if (!done) { sendT = 0; send(); } }, 20000));   // keep-alive
 }

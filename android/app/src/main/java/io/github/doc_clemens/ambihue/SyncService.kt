@@ -109,10 +109,15 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
      * Where colours go: channels of normal lights via the entertainment stream (25/s), gradient strips via REST
      * with 5 points (~5/s). If an area holds only gradient strips no stream is started at all.
      */
+    /** Gradient strips set to 5 points (default) go via REST; strips set to 3 stay in the fast stream. */
+    private fun restLights(capable: Map<String, String>) =
+        capable.filterKeys { prefs.lights.optJSONObject(it)?.optInt("points", 5) != 3 }
+
     private inner class Output(val hue: Hue, val area: Hue.Area) {
         val names = hue.channelNames(area)
-        val gradients: Map<String, GradientDriver> = runCatching { hue.gradientLights(area) }.getOrDefault(emptyMap())
-            .mapValues { GradientDriver(hue, it.value) }
+        val capable: Map<String, String> = runCatching { hue.gradientLights(area) }.getOrDefault(emptyMap())
+        val gradients: Map<String, GradientDriver> = restLights(capable).mapValues { GradientDriver(hue, it.value) }
+        fun outdated() = restLights(capable).keys != gradients.keys
         val streamIds: Set<Int> = names.filter { it.value !in gradients }.keys
         private var stream: HueStream? = null
         private var snapshot: Hue.Snapshot? = null
@@ -216,7 +221,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
                 val t0 = System.currentTimeMillis()
                 if (configChanged) {
                     configChanged = false
-                    if (prefs.areaId != area.id) break
+                    if (prefs.areaId != area.id || out.outdated()) break
                     val m = mappers(); mapper = m.first; pm = m.second
                 }
                 Thread.interrupted() // clear interrupts from pref changes
@@ -257,6 +262,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
                 val t0 = System.currentTimeMillis()
                 if (t0 - Calibration.lastTouch > 180_000) { Calibration.stop(); break }
                 val name = Calibration.light ?: break
+                if (out.outdated()) break
                 if (name in out.gradients) {
                     Calibration.segments = 5
                     out.sendPoints(mapOf(name to Calibration.points(5, prefs.tvWidthCm)))
