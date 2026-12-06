@@ -39,6 +39,11 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
             echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.p12" >> $GITHUB_ENV
+          else
+            # forks / no secrets: sign with a throw-away debug key
+            mkdir -p ~/.config/.android
+            keytool -genkeypair -keystore ~/.config/.android/debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
       - name: Build
         env:
