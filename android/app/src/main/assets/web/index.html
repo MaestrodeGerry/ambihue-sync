@@ -516,9 +516,9 @@ async function calibrate(name, left0, right0, back, fixedLen) {
       <label class="switch"><input type="checkbox" id="rev" ${rev ? "checked" : ""}><span></span></label></div></div>
   ${S.tvHasBottom ? "" : `<h2 style="margin-top:22px">${T("Farbquelle", "Colour source")}</h2>
   <div class="card">
-    <div class="seg" id="src"><button data-v="mix">${T("Ganzes Bild", "Whole picture")}</button><button data-v="bottom">${T("Nur Seiten", "Sides only")}</button><button data-v="top">${T("Oberkante", "Top edge")}</button></div>
-    <p style="margin:10px 0 0;font-size:14px">${T("Dein Fernseher hat unten keine Ambilight-LEDs, der untere Bildrand wird geschätzt. <b>Ganzes Bild</b> (empfohlen) verrechnet alle 13 Zonen: jede Spalte bekommt ihre eigene Farbe, an den Enden die der untersten Seiten-LEDs. <b>Nur Seiten</b>: weicher Verlauf zwischen links und rechts unten. <b>Oberkante</b>: Farben vom oberen Rand.",
-      "Your TV has no Ambilight LEDs at the bottom, so the lower picture edge is estimated. <b>Whole picture</b> (recommended) combines all 13 zones: every column gets its own colour, the ends match the lowest side LEDs. <b>Sides only</b>: soft gradient between bottom left and right. <b>Top edge</b>: colours along the top.")}</p>
+    <div class="seg" id="src"><button data-v="edges">${T("Oben + Seiten", "Top + sides")}</button><button data-v="mix">${T("Ganzes Bild", "Whole picture")}</button><button data-v="bottom">${T("Nur Seiten", "Sides only")}</button></div>
+    <p style="margin:10px 0 0;font-size:14px">${T("Dein Fernseher hat unten keine Ambilight-LEDs, der untere Bildrand wird geschätzt. <b>Oben + Seiten</b> (empfohlen): der Teil unter dem Bild übernimmt die oberen Ambilight-Farben Spalte für Spalte, die überstehenden Enden die untersten Seiten-LEDs. <b>Ganzes Bild</b> verrechnet alle Zonen zu einem geschätzten Unterrand. <b>Nur Seiten</b>: weicher Verlauf zwischen links und rechts unten.",
+      "Your TV has no Ambilight LEDs at the bottom, so the lower picture edge is estimated. <b>Top + sides</b> (recommended): the part under the picture copies the top Ambilight colours column by column, the overhanging ends take the lowest side LEDs. <b>Whole picture</b> combines all zones into an estimated bottom edge. <b>Sides only</b>: soft gradient between bottom left and right.")}</p>
   </div>`}
   <h2 style="margin-top:22px">${T("Unterteilungen", "Sections")}</h2>
   <div class="card">
@@ -596,7 +596,7 @@ async function calibrate(name, left0, right0, back, fixedLen) {
     await api("calibrate/stop", { save }).catch(() => {});
     await refresh(); back();
   };
-  const markSrc = () => document.querySelectorAll("#src button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.colorSource || "mix")));
+  const markSrc = () => document.querySelectorAll("#src button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.colorSource || "edges")));
   markSrc();
   document.querySelectorAll("#src button").forEach(b => b.onclick = async () => { await api("settings", { colorSource: b.dataset.v }); await refresh(); markSrc(); });
   on("rev", "change", e => { rev = e.target.checked; sendT = 0; send(); });

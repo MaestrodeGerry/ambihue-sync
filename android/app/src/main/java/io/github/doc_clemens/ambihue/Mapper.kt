@@ -22,8 +22,14 @@ class Mapper(
     lights: JSONObject,
     tvWidthCm: Int,
     private val spread: Float = 0.3f,
-    /** TVs without bottom LEDs: "bottom" = estimate from the lowest side zones, "top" = top-edge columns, "mix" = both. */
-    private val bottomSource: String = "mix",
+    /**
+     * Where light strips under the TV take their colours from (TVs without bottom LEDs):
+     * "edges" = part under the TV copies the top-edge column above it, overhang takes the lowest side zone;
+     * "mix" = all zones interpolated; "bottom" = gradient between the lowest side zones; "top" = top-edge columns.
+     */
+    private val bottomSource: String = "edges",
+    /** Channels that are points along an under-TV strip, with their real position (x may lie beyond -1..1). */
+    stripPoints: Set<Int> = emptySet(),
 ) {
     private val zones = HashMap<Zone, FloatArray>()
     private val mapping = HashMap<Int, List<Pair<Float, Zone>>>()
@@ -54,6 +60,7 @@ class Mapper(
             samples[id] = listOf(floatArrayOf(pos[id]!![0], pos[id]!![1], 1f))
             names[id]?.let { byLight.getOrPut(it) { mutableListOf() }.add(id) }
         }
+        val stripIds = HashSet(stripPoints)
         // strips wider than the TV: spread the channels over the physical strip, picture on the TV-wide middle
         for (name in lights.keys()) {
             val o = lights.optJSONObject(name) ?: continue
@@ -67,13 +74,27 @@ class Mapper(
                 val a1 = uL + (uR - uL) * (idx + 1) / n
                 samples[id] = (0 until 7).map { j ->
                     val u = a0 + (a1 - a0) * (j + 0.5f) / 7
-                    floatArrayOf(u.coerceIn(-1f, 1f), v, fadeAt(u, uL, uR, fade))
+                    floatArrayOf(u, v, fadeAt(u, uL, uR, fade))
                 }
+                stripIds.add(id)
             }
         }
+        val edges = bottomSource == "edges" && !hasBottom && tops.isNotEmpty() && ("left" to 0) in zones && ("right" to 0) in zones
+        val fadeU = EDGE_FADE_CM / (tvWidthCm / 2f)
         for ((id, ss) in samples) {
             val acc = HashMap<Zone, Float>()
-            for (s in ss) {
+            val strip = id in stripIds
+            for (s0 in ss) {
+                if (strip && edges) {
+                    // under the TV: the top-edge column above; beyond the TV: the lowest side zone; short crossfade at the edge
+                    val u = s0[0]; val g = s0[2] / ss.size
+                    val e = (((abs(u) - (1 - fadeU / 2)) / fadeU).coerceIn(0f, 1f)).let { it * it * (3 - 2 * it) }
+                    val side: Zone = if (u < 0) "left" to 0 else "right" to 0
+                    if (e > 0) acc[side] = (acc[side] ?: 0f) + g * e
+                    if (e < 1) for ((k, w) in topWeights(u.coerceIn(-1f, 1f))) acc[k] = (acc[k] ?: 0f) + g * (1 - e) * w
+                    continue
+                }
+                val s = if (strip) floatArrayOf(s0[0].coerceIn(-1f, 1f), s0[1], s0[2]) else s0
                 val w = zones.map { (k, z) ->
                     val d2 = (s[0] - z[0]).pow(2) + (s[1] - z[1]).pow(2)
                     k to exp(-d2 / (2 * spread * spread))
@@ -88,6 +109,9 @@ class Mapper(
     val channelIds: Set<Int> get() = mapping.keys
 
     companion object {
+        /** Width of the crossfade between top-edge colour and side colour at the TV's left/right edge. */
+        const val EDGE_FADE_CM = 8f
+
         /**
          * Physical extent of a light strip in screen units (TV picture = -1..1), from the light's settings:
          * leftCm/rightCm = distance from the TV centre to the strip's left/right end (asymmetric strips),
@@ -110,6 +134,16 @@ class Mapper(
             if (u > 1 && uR > 1) return max(0f, 1 - (u - 1) / (uR - 1))
             return 1f
         }
+    }
+
+    /** Linear interpolation between the two top zones around u. */
+    private fun topWeights(u: Float): List<Pair<Zone, Float>> {
+        if (u <= tops.first().first) return listOf(tops.first().second to 1f)
+        for (i in 0 until tops.size - 1) {
+            val (u0, k0) = tops[i]; val (u1, k1) = tops[i + 1]
+            if (u <= u1) { val t = (u - u0) / (u1 - u0); return listOf(k0 to 1 - t, k1 to t) }
+        }
+        return listOf(tops.last().second to 1f)
     }
 
     private fun topAt(cols: Map<Zone, FloatArray>, u: Float): FloatArray? {

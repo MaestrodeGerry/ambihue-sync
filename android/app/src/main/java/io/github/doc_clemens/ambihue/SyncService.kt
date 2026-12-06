@@ -159,7 +159,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
             for (i in 0 until 5) {
                 val u = uL + (uR - uL) * i / 4
                 arr.put(org.json.JSONObject().put("channel_id", id).put("position",
-                    org.json.JSONObject().put("x", u.coerceIn(-1f, 1f).toDouble()).put("y", 0.0).put("z", -1.15)))
+                    org.json.JSONObject().put("x", u.toDouble()).put("y", 0.0).put("z", -1.15)))
                 ids[id++] = n to i
             }
         }
@@ -181,7 +181,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
             val (pc, pids) = pointChannels(out.gradients.keys, lights)
             val src = prefs.colorSource
             return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm, bottomSource = src) to
-                (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm, bottomSource = src) to pids)
+                (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm, bottomSource = src, stripPoints = pids.keys) to pids)
         }
         var (mapper, pm) = mappers()
         configChanged = false
