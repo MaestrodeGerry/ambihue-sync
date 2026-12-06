@@ -1,7 +1,7 @@
 package io.github.doc_clemens.ambihue
 
 import android.content.Context
-import android.net.wifi.WifiManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -10,9 +10,14 @@ import java.net.Socket
 import java.net.URLDecoder
 import kotlin.concurrent.thread
 
-/** Tiny settings page for phone browsers: http://<tv-ip>:8099/ (local network only). */
+/**
+ * Phone setup & settings: a small web app served by the TV on http://<tv-ip>:8099/.
+ * The page itself is static (assets/web/index.html); everything else goes through a JSON API
+ * that only answers requests carrying the token from the QR code shown on the TV.
+ */
 class WebConfig(private val ctx: Context, private val prefs: Prefs) {
     private var server: ServerSocket? = null
+    @Volatile private var tvPending: Pair<JointSpace, JointSpace.Pending>? = null
 
     fun start() {
         thread(name = "ambihue-web", isDaemon = true) {
@@ -28,97 +33,171 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
 
     fun stop() { runCatching { server?.close() } }
 
+    // ------------------------------------------------------------------ HTTP
+    private class Req(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: String) {
+        fun json(): JSONObject = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
+    }
+
     private fun handle(c: Socket) {
-        c.soTimeout = 5000
+        c.soTimeout = 15000
         val inp = c.getInputStream().bufferedReader()
         val first = inp.readLine() ?: return
-        var len = 0
+        val headers = HashMap<String, String>()
         while (true) {
             val l = inp.readLine() ?: break
             if (l.isEmpty()) break
-            if (l.startsWith("Content-Length:", true)) len = l.substringAfter(':').trim().toIntOrNull() ?: 0
+            if (':' in l) headers[l.substringBefore(':').trim().lowercase()] = l.substringAfter(':').trim()
         }
-        val (method, path) = first.split(" ").let { it[0] to it.getOrElse(1) { "/" } }
-        if (method == "POST" && path.startsWith("/save")) {
-            val buf = CharArray(len); var read = 0
-            while (read < len) { val n = inp.read(buf, read, len - read); if (n < 0) break; read += n }
-            save(parse(String(buf, 0, read)))
-            reply(c, 303, "", "Location: /\r\n")
-            return
+        val len = headers["content-length"]?.toIntOrNull() ?: 0
+        val buf = CharArray(len); var read = 0
+        while (read < len) { val n = inp.read(buf, read, len - read); if (n < 0) break; read += n }
+        val parts = first.split(" ")
+        val target = parts.getOrElse(1) { "/" }
+        val query = target.substringAfter('?', "").split('&').filter { '=' in it }.associate {
+            URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
-        reply(c, 200, page(), "Content-Type: text/html; charset=utf-8\r\n")
+        val req = Req(parts[0], target.substringBefore('?'), query, headers, String(buf, 0, read))
+
+        if (!req.path.startsWith("/api/")) {
+            val html = ctx.assets.open("web/index.html").use { it.readBytes() }
+            return reply(c, 200, html, "text/html; charset=utf-8")
+        }
+        val token = req.headers["x-token"] ?: req.query["t"]
+        if (token != prefs.webToken) return replyJson(c, 403, JSONObject().put("error", "token"))
+        val out = runCatching { api(req) }.getOrElse { JSONObject().put("ok", false).put("error", it.message ?: it.javaClass.simpleName) }
+        replyJson(c, 200, out)
     }
 
-    private fun parse(body: String) = body.split('&').filter { '=' in it }.associate {
-        URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
-    }
-
-    private fun save(f: Map<String, String>) {
-        f["mode"]?.let { if (it in setOf("ambilight", "always", "off")) prefs.mode = it }
-        f["smoothing"]?.toIntOrNull()?.let { prefs.smoothingMs = it.coerceIn(0, 3000) }
-        f["brightness"]?.toIntOrNull()?.let { prefs.brightness = it.coerceIn(5, 100) / 100f }
-        f["saturation"]?.toIntOrNull()?.let { prefs.saturation = it.coerceIn(0, 200) / 100f }
-        f["tvwidth"]?.toIntOrNull()?.let { prefs.tvWidthCm = it.coerceIn(30, 400) }
-        val lights = JSONObject()
-        f.keys.filter { it.startsWith("len_") }.forEach { k ->
-            val name = k.removePrefix("len_")
-            val cm = f[k]?.toIntOrNull() ?: 0
-            if (cm > 0) lights.put(name, JSONObject().put("lengthCm", cm).put("fade", f["fade_$name"] == "on"))
-        }
-        prefs.lights = lights
-    }
-
-    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;")
-
-    private fun page(): String {
-        val t = Net::t
-        val lights = prefs.lights
-        val names = (SyncService.knownLights.get() + lights.keys().asSequence()).distinct()
-        val rows = names.joinToString("") { n ->
-            val o = lights.optJSONObject(n)
-            val len = o?.optInt("lengthCm", 0) ?: 0
-            val fade = o?.optBoolean("fade", true) ?: true
-            "<tr><td>${esc(n)}</td><td><input name=\"len_${esc(n)}\" type=number value=\"${if (len > 0) len else ""}\" placeholder=\"–\"> cm</td>" +
-                "<td><input type=checkbox name=\"fade_${esc(n)}\" ${if (fade) "checked" else ""}></td></tr>"
-        }
-        fun opt(v: String, label: String) = "<option value=$v ${if (prefs.mode == v) "selected" else ""}>$label</option>"
-        return """<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
-<title>${ctx.getString(R.string.app_name)}</title>
-<style>body{font-family:-apple-system,sans-serif;max-width:560px;margin:20px auto;padding:0 16px;background:#111;color:#eee}
-input,select{font-size:16px;padding:6px;background:#222;color:#eee;border:1px solid #444;border-radius:6px}
-input[type=number]{width:80px}label{display:block;margin:14px 0 4px}button{font-size:17px;padding:10px 18px;margin-top:20px;border-radius:8px;border:0;background:#3a8dff;color:#fff}
-td{padding:4px 8px}small{color:#999}</style></head><body>
-<h2>${ctx.getString(R.string.app_name)}</h2>
-<p>${t("Status", "Status")}: <b>${SyncService.status.get()}</b> ${if (SyncService.status.get() == SyncService.Status.SYNCING) "(%.0f fps)".format(SyncService.fps.get()) else ""}
-<br><small>${t("Bereich", "Area")}: ${esc(prefs.areaName ?: "–")}</small></p>
-<form method=post action=/save>
-<label>${t("Sync", "Sync")}</label><select name=mode>${opt("ambilight", t("wenn Ambilight an ist", "while Ambilight is on"))}${opt("always", t("immer (TV an)", "always (TV on)"))}${opt("off", t("aus", "off"))}</select>
-<label>${t("Weichheit (ms)", "Smoothing (ms)")}</label><input name=smoothing type=number value=${prefs.smoothingMs}>
-<label>${t("Helligkeit (%)", "Brightness (%)")}</label><input name=brightness type=number value=${(prefs.brightness * 100).toInt()}>
-<label>${t("Sättigung (%)", "Saturation (%)")}</label><input name=saturation type=number value=${(prefs.saturation * 100).toInt()}>
-<label>${t("TV-Breite (cm)", "TV width (cm)")}</label><input name=tvwidth type=number value=${prefs.tvWidthCm}>
-<label>${t("Lightstrips breiter als der TV", "Light strips wider than the TV")}</label>
-<table><tr><th>${t("Lampe", "Light")}</th><th>${t("Länge", "Length")}</th><th>${t("Ausblenden", "Fade")}</th></tr>$rows</table>
-<small>${t("Leer lassen für normale Lampen. Das Bild liegt auf der TV-Breite in der Strip-Mitte, die Enden tragen die Randfarbe weiter.", "Leave empty for normal lights. The picture covers the TV-wide middle of the strip; the ends carry the edge colour.")}</small><br>
-<button>${t("Speichern", "Save")}</button></form></body></html>"""
-    }
-
-    private fun reply(c: Socket, code: Int, body: String, headers: String) {
-        val b = body.toByteArray()
-        val status = if (code == 200) "200 OK" else "303 See Other"
+    private fun reply(c: Socket, code: Int, body: ByteArray, type: String) {
+        val status = when (code) { 200 -> "200 OK"; 403 -> "403 Forbidden"; else -> "$code" }
         c.getOutputStream().apply {
-            write("HTTP/1.1 $status\r\n${headers}Content-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray())
-            write(b); flush()
+            write(("HTTP/1.1 $status\r\nContent-Type: $type\r\nCache-Control: no-store\r\n" +
+                "Content-Length: ${body.size}\r\nConnection: close\r\n\r\n").toByteArray())
+            write(body); flush()
         }
+    }
+
+    private fun replyJson(c: Socket, code: Int, j: JSONObject) = reply(c, code, j.toString().toByteArray(), "application/json")
+
+    // ------------------------------------------------------------------ API
+    private fun hue() = Hue(prefs.bridgeIp ?: throw IllegalStateException("bridge not paired"), prefs.appKey)
+
+    private fun api(r: Req): JSONObject = when (r.path) {
+        "/api/state" -> state()
+
+        "/api/hue/discover" -> {
+            val ip = prefs.bridgeIp ?: Hue.discover(ctx)
+            JSONObject().put("ok", ip != null).put("ip", ip)
+        }
+
+        "/api/hue/pair" -> {
+            val ip = r.json().optString("ip").ifEmpty { prefs.bridgeIp ?: throw IllegalStateException("no bridge ip") }
+            val res = Hue(ip).tryPair()
+            if (res != null) {
+                prefs.bridgeIp = ip; prefs.appKey = res.first; prefs.clientKey = res.second
+                prefs.areaId = null; prefs.areaName = null
+            }
+            JSONObject().put("ok", res != null)
+        }
+
+        "/api/areas" -> {
+            val hue = hue()
+            val arr = JSONArray()
+            for (a in hue.areas()) {
+                val names = runCatching { hue.channelNames(a).values.distinct() }.getOrDefault(emptyList())
+                arr.put(JSONObject().put("id", a.id).put("name", a.name).put("channels", a.channels.length()).put("lights", JSONArray(names)))
+            }
+            JSONObject().put("ok", true).put("areas", arr)
+        }
+
+        "/api/area" -> {
+            val id = r.json().getString("id")
+            val hue = hue()
+            val a = hue.areas().firstOrNull { it.id == id } ?: throw IllegalStateException("area not found")
+            prefs.areaId = a.id; prefs.areaName = a.name
+            runCatching { SyncService.knownLights.set(hue.channelNames(a).values.distinct()) }
+            JSONObject().put("ok", true)
+        }
+
+        "/api/tv/request" -> {
+            var err: Throwable? = null
+            for (h in listOfNotNull("127.0.0.1", localIp())) {
+                val js = JointSpace(h)
+                val p = runCatching { js.pairRequest() }.onFailure { err = it }.getOrNull() ?: continue
+                tvPending = js to p
+                return JSONObject().put("ok", true)
+            }
+            throw IllegalStateException("TV API not reachable: ${err?.message}")
+        }
+
+        "/api/tv/grant" -> {
+            val (js, p) = tvPending ?: throw IllegalStateException("no pairing in progress")
+            val ok = js.pairGrant(p, r.json().getString("pin").trim())
+            if (ok) { prefs.tvHost = js.host; prefs.tvUser = js.user; prefs.tvPass = js.pass; tvPending = null }
+            JSONObject().put("ok", ok)
+        }
+
+        "/api/settings" -> {
+            val j = r.json()
+            if (j.has("mode")) j.getString("mode").let { if (it in setOf("ambilight", "always", "off")) prefs.mode = it }
+            if (j.has("smoothingMs")) prefs.smoothingMs = j.getInt("smoothingMs").coerceIn(0, 3000)
+            if (j.has("brightness")) prefs.brightness = j.getDouble("brightness").toFloat().coerceIn(0.05f, 1f)
+            if (j.has("saturation")) prefs.saturation = j.getDouble("saturation").toFloat().coerceIn(0f, 2f)
+            if (j.has("tvWidthCm")) prefs.tvWidthCm = j.getInt("tvWidthCm").coerceIn(30, 400)
+            j.optJSONObject("lights")?.let { prefs.lights = it }
+            JSONObject().put("ok", true)
+        }
+
+        "/api/reset" -> {
+            when (r.json().optString("what")) {
+                "hue" -> { prefs.bridgeIp = null; prefs.appKey = null; prefs.clientKey = null; prefs.areaId = null; prefs.areaName = null }
+                "tv" -> { prefs.tvUser = null; prefs.tvPass = null }
+                "area" -> { prefs.areaId = null; prefs.areaName = null }
+                "all" -> prefs.resetPairing()
+            }
+            JSONObject().put("ok", true)
+        }
+
+        else -> throw IllegalArgumentException("unknown ${r.path}")
+    }
+
+    private fun state(): JSONObject {
+        val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+        return JSONObject()
+            .put("ok", true)
+            .put("version", version)
+            .put("ready", prefs.ready)
+            .put("huePaired", prefs.huePaired)
+            .put("bridgeIp", prefs.bridgeIp)
+            .put("tvPaired", prefs.tvPaired)
+            .put("areaId", prefs.areaId)
+            .put("areaName", prefs.areaName)
+            .put("mode", prefs.mode)
+            .put("smoothingMs", prefs.smoothingMs)
+            .put("brightness", prefs.brightness.toDouble())
+            .put("saturation", prefs.saturation.toDouble())
+            .put("tvWidthCm", prefs.tvWidthCm)
+            .put("lights", prefs.lights)
+            .put("knownLights", JSONArray(SyncService.knownLights.get()))
+            .put("status", SyncService.status.get().name)
+            .put("fps", SyncService.fps.get().toDouble())
+            .put("error", SyncService.lastError.get())
     }
 
     companion object {
         const val PORT = 8099
 
-        fun address(ctx: Context): String? {
-            val ip = NetworkInterface.getNetworkInterfaces()?.toList()?.flatMap { it.inetAddresses.toList() }
-                ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
-            return ip?.let { "http://$it:$PORT" }
-        }
+        fun localIp(): String? = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .sortedBy { if (it.name.startsWith("eth") || it.name.startsWith("wlan")) 0 else 1 }
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }?.hostAddress
+        }.getOrNull()
+
+        fun address(ctx: Context): String? = localIp()?.let { "http://$it:$PORT" }
+
+        /** What the QR code on the TV points to. */
+        fun setupUrl(ctx: Context, prefs: Prefs): String? = address(ctx)?.let { "$it/?t=${prefs.webToken}" }
     }
 }

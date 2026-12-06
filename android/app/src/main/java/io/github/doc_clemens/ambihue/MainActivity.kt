@@ -1,192 +1,135 @@
 package io.github.doc_clemens.ambihue
 
+import android.animation.ValueAnimator
 import android.app.Activity
-import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
-import kotlin.concurrent.thread
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import kotlin.math.cos
+import kotlin.math.sin
 
-/** Setup screen on the TV, fully usable with the remote (D-pad + OK). */
+/**
+ * TV screen: display only. A QR code leads to the phone web app, where setup and all settings happen.
+ */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
-    private lateinit var status: TextView
-    private lateinit var list: LinearLayout
+    private lateinit var title: TextView
+    private lateinit var subtitle: TextView
+    private lateinit var pill: TextView
+    private lateinit var url: TextView
+    private lateinit var qr: ImageView
+    private var shownUrl: String? = null
     private val ui = Handler(Looper.getMainLooper())
     private val t = Net::t
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
         SyncService.start(this)
 
-        list = LinearLayout(this).apply {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        title = text(54f, Color.WHITE, bold = true)
+        subtitle = text(24f, Color.argb(225, 255, 255, 255)).apply { setPadding(0, dp(12), 0, 0); setLineSpacing(0f, 1.15f) }
+        pill = text(17f, Color.WHITE).apply {
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(Color.argb(60, 255, 255, 255)) }
+        }
+        url = text(15f, Color.argb(170, 255, 255, 255)).apply { setPadding(0, dp(28), 0, 0) }
+
+        val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(96, 48, 96, 48)
+            addView(text(18f, Color.argb(190, 255, 255, 255)).apply { text = getString(R.string.app_name); letterSpacing = 0.08f; setPadding(0, 0, 0, dp(10)) })
+            addView(title); addView(subtitle)
+            addView(FrameLayout(this@MainActivity).apply { setPadding(0, dp(28), 0, 0); addView(pill, FrameLayout.LayoutParams(-2, -2)) })
+            addView(url)
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.rgb(16, 16, 24)); addView(list) })
-        build()
-        ui.post(object : Runnable { override fun run() { refreshStatus(); ui.postDelayed(this, 1000) } })
-    }
 
-    private fun build() {
-        list.removeAllViews()
-        list.addView(TextView(this).apply { text = getString(R.string.app_name); textSize = 30f; setTextColor(Color.WHITE) })
-        status = TextView(this).apply { textSize = 16f; setTextColor(Color.LTGRAY); setPadding(0, 8, 0, 24) }
-        list.addView(status)
-
-        button(t("1. Hue Bridge koppeln", "1. Pair Hue Bridge") + if (prefs.huePaired) "  ✓" else "") { pairHue() }
-        button(t("2. Entertainment-Bereich wählen", "2. Choose entertainment area") + (prefs.areaName?.let { "  ✓ $it" } ?: "")) { chooseArea() }
-        button(t("3. Fernseher koppeln (PIN)", "3. Pair this TV (PIN)") + if (prefs.tvPaired) "  ✓" else "") { pairTv() }
-
-        section(t("Einstellungen", "Settings"))
-        val modes = listOf("ambilight" to t("wenn Ambilight an ist", "while Ambilight is on"), "always" to t("immer", "always"), "off" to t("aus", "off"))
-        button(t("Sync: ", "Sync: ") + modes.first { it.first == prefs.mode }.second) {
-            prefs.mode = modes[(modes.indexOfFirst { it.first == prefs.mode } + 1) % modes.size].first; build()
-        }
-        cycle(t("Weichheit", "Smoothing"), listOf(100, 200, 300, 500, 800, 1200), prefs.smoothingMs, { "$it ms" }) { prefs.smoothingMs = it }
-        cycle(t("Helligkeit", "Brightness"), listOf(40, 60, 80, 100), (prefs.brightness * 100).toInt(), { "$it %" }) { prefs.brightness = it / 100f }
-        cycle(t("Sättigung", "Saturation"), listOf(80, 100, 120, 150), (prefs.saturation * 100).toInt(), { "$it %" }) { prefs.saturation = it / 100f }
-        button(t("TV-Breite: ", "TV width: ") + "${prefs.tvWidthCm} cm") {
-            number(t("Breite des Fernsehers in cm", "TV width in cm"), prefs.tvWidthCm) { prefs.tvWidthCm = it.coerceIn(30, 400); build() }
-        }
-        for (name in SyncService.knownLights.get()) {
-            val o = prefs.lights.optJSONObject(name)
-            val len = o?.optInt("lengthCm", 0) ?: 0
-            button(t("Länge „$name“: ", "Length \"$name\": ") + if (len > 0) "$len cm" else t("wie Position in Hue-App", "as placed in Hue app")) {
-                number(t("Länge von $name in cm (0 = aus)", "Length of $name in cm (0 = off)"), len) {
-                    val l = prefs.lights
-                    if (it > 0) l.put(name, org.json.JSONObject().put("lengthCm", it).put("fade", true)) else l.remove(name)
-                    prefs.lights = l; build()
-                }
+        qr = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val card = FrameLayout(this).apply {
+            setPadding(dp(22), dp(22), dp(22), dp(22))
+            background = GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(Color.WHITE) }
+            elevation = dp(18).toFloat()
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(32).toFloat())
             }
+            addView(qr, FrameLayout.LayoutParams(dp(260), dp(260)))
         }
-        section(t("Am Handy einstellen", "Configure from your phone"))
-        list.addView(TextView(this).apply {
-            text = (WebConfig.address(this@MainActivity) ?: "–")
-            textSize = 18f; setTextColor(Color.rgb(120, 180, 255))
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(96), 0, dp(96), 0)
+            addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(card, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(64) })
+        }
+
+        setContentView(FrameLayout(this).apply {
+            addView(GradientView(this@MainActivity), FrameLayout.LayoutParams(-1, -1))
+            addView(row, FrameLayout.LayoutParams(-1, -1))
         })
+        ui.post(object : Runnable { override fun run() { refresh(); ui.postDelayed(this, 1000) } })
     }
 
-    private fun section(title: String) = list.addView(TextView(this).apply {
-        text = title; textSize = 20f; setTextColor(Color.WHITE); setPadding(0, 32, 0, 8)
-    })
-
-    private fun button(label: String, onClick: () -> Unit) {
-        list.addView(Button(this).apply {
-            text = label; isAllCaps = false; textSize = 17f; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setOnClickListener { onClick() }
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        textSize = size; setTextColor(color)
+        typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
     }
 
-    private fun cycle(label: String, values: List<Int>, current: Int, fmt: (Int) -> String, set: (Int) -> Unit) {
-        button("$label: ${fmt(current)}") {
-            val i = values.indexOfFirst { it >= current }.let { if (it < 0 || values[it] != current) it else it + 1 }
-            set(values[((if (i < 0) 0 else i)) % values.size]); build()
+    private fun refresh() {
+        val u = WebConfig.setupUrl(this, prefs)
+        if (u != shownUrl) {
+            shownUrl = u
+            if (u != null) qr.setImageBitmap(qrBitmap(u, 520)) else qr.setImageDrawable(null)
+            url.text = u?.substringBefore("/?") ?: ""
         }
-    }
-
-    private fun number(title: String, value: Int, done: (Int) -> Unit) {
-        val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(value.toString()) }
-        AlertDialog.Builder(this).setTitle(title).setView(e)
-            .setPositiveButton("OK") { _, _ -> e.text.toString().toIntOrNull()?.let(done) }
-            .setNegativeButton(t("Abbrechen", "Cancel"), null).show()
-    }
-
-    private fun refreshStatus() {
-        val s = SyncService.status.get()
-        status.text = when {
-            !prefs.ready -> t("Noch nicht eingerichtet – bitte Schritte 1–3 ausführen.", "Not set up yet – please do steps 1–3.")
-            s == SyncService.Status.SYNCING -> t("Sync läuft", "Syncing") + " (%.0f fps)".format(SyncService.fps.get())
-            s == SyncService.Status.WAITING -> t("Bereit – wartet, bis Ambilight eingeschaltet wird.", "Ready – waiting for Ambilight to be switched on.")
-            s == SyncService.Status.ERROR -> t("Fehler: ", "Error: ") + SyncService.lastError.get()
-            else -> t("Bereit", "Ready")
+        if (u == null) {
+            title.text = t("Kein Netzwerk", "No network")
+            subtitle.text = t("Verbinde den Fernseher mit deinem WLAN oder LAN.", "Connect the TV to your Wi-Fi or LAN.")
+            pill.visibility = View.GONE
+            return
         }
-    }
-
-    private fun busy(msg: String): AlertDialog =
-        AlertDialog.Builder(this).setMessage(msg).setCancelable(true).show()
-
-    private fun toast(msg: String) = ui.post { AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show() }
-
-    // ------------------------------------------------------------------ Hue pairing
-    private fun pairHue() {
-        val d = busy(t("Suche Hue Bridge …", "Looking for the Hue Bridge …"))
-        thread {
-            val ip = prefs.bridgeIp ?: Hue.discover(this)
-            if (ip == null) { ui.post { d.dismiss() }; toast(t("Keine Hue Bridge gefunden.", "No Hue Bridge found.")); return@thread }
-            ui.post { d.setMessage(t("Bitte jetzt den runden Knopf auf der Hue Bridge drücken …", "Press the round link button on the Hue Bridge now …")) }
-            val hue = Hue(ip)
-            val end = System.currentTimeMillis() + 60_000
-            while (System.currentTimeMillis() < end && d.isShowing) {
-                val r = runCatching { hue.tryPair() }.getOrNull()
-                if (r != null) {
-                    prefs.bridgeIp = ip; prefs.appKey = r.first; prefs.clientKey = r.second
-                    ui.post { d.dismiss(); build(); chooseArea() }
-                    return@thread
-                }
-                Thread.sleep(2000)
-            }
-            ui.post { d.dismiss() }
-            toast(t("Knopf wurde nicht gedrückt – bitte erneut versuchen.", "Link button was not pressed – please try again."))
+        if (!prefs.ready) {
+            title.text = t("Willkommen", "Welcome")
+            subtitle.text = t("Scanne den QR-Code mit deinem Handy,\num die Einrichtung zu starten.", "Scan the QR code with your phone\nto start the setup.")
+            pill.visibility = View.GONE
+            return
         }
-    }
-
-    private fun chooseArea() {
-        if (!prefs.huePaired) { pairHue(); return }
-        thread {
-            val areas = runCatching { Hue(prefs.bridgeIp!!, prefs.appKey).areas() }.getOrDefault(emptyList())
-            ui.post {
-                if (areas.isEmpty()) {
-                    toast(t("Kein Entertainment-Bereich gefunden. Lege in der Hue-App unter Einstellungen → Entertainment-Bereiche einen an.",
-                        "No entertainment area found. Create one in the Hue app: Settings → Entertainment areas."))
-                    return@post
-                }
-                AlertDialog.Builder(this).setTitle(t("Entertainment-Bereich", "Entertainment area"))
-                    .setItems(areas.map { "${it.name}  (${it.channels.length()} ${t("Kanäle", "channels")})" }.toTypedArray()) { _, i ->
-                        prefs.areaId = areas[i].id; prefs.areaName = areas[i].name; build()
-                        thread { runCatching { SyncService.knownLights.set(Hue(prefs.bridgeIp!!, prefs.appKey).channelNames(areas[i]).values.distinct()) }; ui.post { build() } }
-                    }.show()
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ TV pairing
-    private fun pairTv() {
-        val d = busy(t("Verbinde mit dem Fernseher …", "Connecting to the TV …"))
-        thread {
-            val hosts = listOf("127.0.0.1", WebConfig.address(this)?.removePrefix("http://")?.substringBefore(':')).filterNotNull()
-            var pending: JointSpace.Pending? = null
-            var js: JointSpace? = null
-            for (h in hosts) {
-                val j = JointSpace(h)
-                pending = runCatching { j.pairRequest() }.getOrNull()
-                if (pending != null) { js = j; break }
-            }
-            ui.post {
-                d.dismiss()
-                if (pending == null || js == null) { toast(t("Fernseher-Schnittstelle nicht erreichbar.", "TV API not reachable.")); return@post }
-                val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; hint = "PIN" }
-                AlertDialog.Builder(this).setTitle(t("PIN vom Bildschirm eingeben", "Enter the PIN shown on screen")).setView(e)
-                    .setPositiveButton("OK") { _, _ ->
-                        val pin = e.text.toString().trim()
-                        thread {
-                            val ok = runCatching { js.pairGrant(pending, pin) }.getOrDefault(false)
-                            if (ok) { prefs.tvHost = js.host; prefs.tvUser = js.user; prefs.tvPass = js.pass }
-                            ui.post { build() }
-                            toast(if (ok) t("Fernseher gekoppelt.", "TV paired.") else t("PIN falsch oder abgelaufen.", "Wrong or expired PIN."))
-                        }
-                    }.setNegativeButton(t("Abbrechen", "Cancel"), null).show()
-            }
+        title.text = t("Alles bereit", "All set")
+        subtitle.text = t("Scanne den QR-Code, um die\nEinstellungen zu ändern.", "Scan the QR code to\nchange the settings.")
+        pill.visibility = View.VISIBLE
+        pill.text = when {
+            prefs.mode == "off" -> "○  " + t("Ausgeschaltet", "Turned off")
+            SyncService.status.get() == SyncService.Status.SYNCING -> "●  " + t("Aktiv – Hue folgt dem Ambilight", "Active – Hue follows Ambilight")
+            SyncService.status.get() == SyncService.Status.ERROR -> "!  " + SyncService.lastError.get().take(60)
+            else -> "○  " + t("Bereit – wartet auf Ambilight", "Ready – waiting for Ambilight")
         }
     }
 
@@ -195,5 +138,57 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    @Suppress("unused") private fun View.gone() { visibility = View.GONE }
+    companion object {
+        /** QR code with round dots and rounded finder patterns. */
+        fun qrBitmap(text: String, size: Int): Bitmap {
+            val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0,
+                mapOf(EncodeHintType.MARGIN to 0, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M))
+            val n = m.width
+            val cell = size.toFloat() / n
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(24, 24, 32) }
+            fun finder(x: Int, y: Int) = (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
+            for (y in 0 until n) for (x in 0 until n) {
+                if (!m[x, y] || finder(x, y)) continue
+                c.drawCircle((x + .5f) * cell, (y + .5f) * cell, cell * 0.46f, p)
+            }
+            for ((fx, fy) in listOf(0 to 0, n - 7 to 0, 0 to n - 7)) {
+                val o = RectF(fx * cell, fy * cell, (fx + 7) * cell, (fy + 7) * cell)
+                c.drawRoundRect(o, cell * 2.2f, cell * 2.2f, p)
+                val w = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+                c.drawRoundRect(RectF(o.left + cell, o.top + cell, o.right - cell, o.bottom - cell), cell * 1.6f, cell * 1.6f, w)
+                c.drawRoundRect(RectF(o.left + 2 * cell, o.top + 2 * cell, o.right - 2 * cell, o.bottom - 2 * cell), cell * 1.1f, cell * 1.1f, p)
+            }
+            return bmp
+        }
+    }
+}
+
+/** Soft, slowly drifting gradient background. */
+class GradientView(ctx: Context) : View(ctx) {
+    private var phase = 0f
+    private val base = Paint()
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val anim = ValueAnimator.ofFloat(0f, (2 * Math.PI).toFloat()).apply {
+        duration = 40_000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
+        addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        base.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.rgb(32, 33, 84), Color.rgb(74, 42, 120), Color.rgb(18, 70, 110)), null, Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, base)
+        blob(c, w * (0.25f + 0.08f * cos(phase)), h * (0.30f + 0.10f * sin(phase)), w * 0.55f, Color.argb(150, 255, 110, 90))
+        blob(c, w * (0.80f + 0.06f * sin(phase * 2)), h * (0.75f + 0.08f * cos(phase)), w * 0.50f, Color.argb(140, 60, 160, 255))
+        blob(c, w * (0.60f + 0.10f * cos(phase + 2)), h * (0.15f + 0.06f * sin(phase + 1)), w * 0.40f, Color.argb(110, 170, 90, 255))
+    }
+
+    private fun blob(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
+        glow.shader = RadialGradient(x, y, r, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, glow)
+    }
 }

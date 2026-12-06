@@ -14,7 +14,9 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
 - The app runs in the background on the TV. **When you switch Ambilight on** (remote or Ambilight menu), the Hue lights follow the Ambilight. **Switch Ambilight off or turn off the TV** and Hue takes over again – the previous scene / light states are restored.
 - Colours are read from the TV's local JointSPACE API (~25×/s) and streamed to the Hue bridge (DTLS, ~25 updates/s), with smoothing and scene-cut detection.
 - Light strips wider than the TV: the picture is mapped onto the TV-wide middle, the overhang carries the edge colour and fades out.
-- Settings on the TV or from your phone's browser (address shown in the app).
+- **Setup and settings happen on your phone:** the TV only shows a QR code. Scan it and a step-by-step assistant
+  (served by the TV itself, no cloud) guides you through pairing the Hue Bridge, choosing the entertainment area,
+  pairing the TV and fine-tuning light strips. Scan the same QR code later to change settings.
 
 ## Requirements
 - Philips Android / Google TV with Ambilight (JointSPACE API v6, models ~2016+)
@@ -31,8 +33,9 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
    adb connect <TV-IP>:5555
    adb install -r AmbiHueSync.apk
    ```
-5. Open **Ambilight + Hue** from the TV's app list and follow steps 1–3:
-   pair the Hue Bridge (press its button), pick the entertainment area, pair the TV (enter the PIN shown on screen).
+5. Open **Ambilight + Hue** from the TV's app list and scan the QR code with your phone (same network).
+   The assistant walks you through: Hue Bridge (press its button) → entertainment area → TV pairing (PIN shown on the TV)
+   → light strips → test.
 
 ## Settings
 | Setting | Meaning |
@@ -42,6 +45,9 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
 | Brightness / Saturation | colour tuning |
 | TV width | width of the TV picture in cm |
 | Length per light | for strips wider than the TV (e.g. 200 cm under a 122 cm TV) |
+
+## Security
+The phone page is only reachable in your local network and every request needs the secret token contained in the QR code.
 
 ## Limitations
 - Hue streams gradient strips in a fixed number of channels set by the bridge (often 3).
@@ -70,7 +76,9 @@ Eine Android-TV-App für Philips-Ambilight-Fernseher, die die Ambilight-Farben �
 - Die Lampen richtest du nur in der **normalen Hue-App** ein: Einstellungen → Entertainment-Bereiche → Bereich anlegen und Lampen um den TV platzieren.
 - Die App läuft im Hintergrund auf dem TV. **Schaltest du das Ambilight ein**, folgen die Hue-Lampen dem Ambilight. **Ambilight aus oder TV aus** → Hue übernimmt wieder, die vorherige Szene wird wiederhergestellt.
 - Weiche Übergänge, Szenenwechsel-Erkennung, Lightstrips breiter als der TV (Bild auf TV-Breite, Enden tragen die Randfarbe und blenden aus).
-- Einstellungen am TV oder im Handy-Browser (Adresse steht in der App).
+- **Einrichtung und Einstellungen am Handy:** Der Fernseher zeigt nur einen QR-Code. Scannen, und ein Schritt-für-Schritt-Assistent
+  (läuft direkt auf dem TV, keine Cloud) führt durch Hue Bridge, Entertainment-Bereich, TV-Kopplung und Lightstrip-Feinheiten.
+  Später denselben QR-Code scannen, um Einstellungen zu ändern.
 
 ### Installation (per ADB)
 1. Am TV: Einstellungen → System → Info → 7× auf **Build** klicken (Entwickleroptionen).
@@ -82,8 +90,8 @@ Eine Android-TV-App für Philips-Ambilight-Fernseher, die die Ambilight-Farben �
    adb connect <TV-IP>:5555
    adb install -r AmbiHueSync.apk
    ```
-5. **Ambilight + Hue** in der App-Liste des TVs öffnen und die Schritte 1–3 ausführen:
-   Hue Bridge koppeln (Knopf drücken), Entertainment-Bereich wählen, Fernseher koppeln (PIN vom Bildschirm eingeben).
+5. **Ambilight + Hue** in der App-Liste des TVs öffnen und den QR-Code mit dem Handy scannen (gleiches WLAN).
+   Der Assistent führt durch: Hue Bridge (Knopf drücken) → Entertainment-Bereich → TV koppeln (PIN vom Bildschirm) → Lightstrips → Test.
 
 ## License
 MIT – see [LICENSE](LICENSE).

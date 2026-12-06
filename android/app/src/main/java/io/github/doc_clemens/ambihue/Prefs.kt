@@ -29,6 +29,14 @@ class Prefs(ctx: Context) {
         get() = runCatching { JSONObject(p.getString("lights", "{}")!!) }.getOrDefault(JSONObject())
         set(v) = p.edit().putString("lights", v.toString()).apply()
 
+    /** Secret in the QR code; the phone page needs it for every API call. */
+    val webToken: String
+        get() = p.getString("web_token", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(20)
+            .also { p.edit().putString("web_token", it).apply() }
+
+    fun resetPairing() = p.edit().remove("tv_user").remove("tv_pass").remove("bridge_ip").remove("app_key")
+        .remove("client_key").remove("area_id").remove("area_name").apply()
+
     val tvPaired get() = tvUser != null && tvPass != null
     val huePaired get() = bridgeIp != null && appKey != null && clientKey != null
     val ready get() = tvPaired && huePaired && areaId != null

@@ -1,0 +1,459 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Ambilight + Hue</title>
+<style>
+:root{
+  --bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--accent:#0071e3;--accent2:#5e5ce6;
+  --ok:#30c15a;--warn:#ff9f0a;--err:#ff3b30;--field:#f2f2f7;--shadow:0 1px 2px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#000;--card:#1c1c1e;--text:#f5f5f7;--muted:#98989d;--line:#2c2c2e;--accent:#0a84ff;--accent2:#7d7aff;--field:#2c2c2e;--shadow:none;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 32px)}
+h1{font-size:34px;line-height:1.12;letter-spacing:-.02em;margin:8px 0 10px;font-weight:700}
+h2{font-size:22px;letter-spacing:-.01em;margin:28px 0 10px;font-weight:600}
+p{margin:0 0 14px;color:var(--muted)}
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.progress{display:flex;gap:6px;margin:6px 0 26px}
+.progress i{flex:1;height:4px;border-radius:2px;background:var(--line);transition:background .4s}
+.progress i.on{background:var(--accent)}
+.card{background:var(--card);border-radius:18px;padding:18px;margin:14px 0;box-shadow:var(--shadow)}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:16px;font:600 17px/1 inherit;font-family:inherit;background:var(--accent);color:#fff;margin-top:14px;cursor:pointer;transition:transform .12s,opacity .2s}
+.btn:active{transform:scale(.98)}
+.btn[disabled]{opacity:.4}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.soft{background:var(--field);color:var(--text)}
+.btn.danger{background:transparent;color:var(--err)}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .grow{flex:1;min-width:0}
+.row small{display:block;color:var(--muted);font-size:14px}
+input[type=number],input[type=text],input[type=tel],select{font:inherit;font-size:17px;padding:11px 12px;border-radius:11px;border:0;background:var(--field);color:var(--text);width:100%}
+input.short{width:96px;text-align:right}
+input.pin:focus{outline:2px solid var(--accent)}
+input{outline:none}
+input.pin{font-size:34px;letter-spacing:.35em;text-align:center;font-weight:600;padding:16px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.switch{position:relative;width:51px;height:31px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:var(--line);border-radius:31px;transition:.25s}
+.switch span:before{content:"";position:absolute;width:27px;height:27px;left:2px;top:2px;background:#fff;border-radius:50%;transition:.25s;box-shadow:0 2px 4px rgba(0,0,0,.2)}
+.switch input:checked+span{background:var(--ok)}
+.switch input:checked+span:before{transform:translateX(20px)}
+.seg{display:flex;background:var(--field);border-radius:11px;padding:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--text);font:500 15px inherit;font-family:inherit;padding:9px 4px;border-radius:9px;cursor:pointer}
+.seg button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.choice{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:2px solid transparent;background:var(--card);border-radius:16px;padding:16px;margin:10px 0;box-shadow:var(--shadow);font:inherit;color:inherit;cursor:pointer}
+.choice.on{border-color:var(--accent)}
+.choice .dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none}
+.choice.on .dot{border:7px solid var(--accent)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;position:relative;padding:12px 0 12px 46px;border-top:1px solid var(--line)}
+.steps li:first-child{border-top:0}
+.steps li:before{content:counter(s);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:center}
+.steps b{font-weight:600}
+.note{font-size:15px;background:color-mix(in srgb,var(--warn) 14%,transparent);border-radius:12px;padding:12px 14px;margin:12px 0;color:var(--text)}
+.status{display:flex;align-items:center;gap:10px;font-weight:600}
+.status i{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.status.ok i{background:var(--ok);box-shadow:0 0 0 6px color-mix(in srgb,var(--ok) 25%,transparent)}
+.status.wait i{background:var(--warn)}
+.status.err i{background:var(--err)}
+.hero{display:flex;justify-content:center;margin:10px 0 6px}
+.spinner{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite;display:inline-block;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pulse circle.ring{transform-origin:60px 60px;animation:pulse 1.6s ease-out infinite}
+@keyframes pulse{from{transform:scale(.6);opacity:.9}to{transform:scale(1.25);opacity:0}}
+.screen{animation:in .35s ease}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+details{background:var(--card);border-radius:16px;padding:4px 18px;margin:12px 0;box-shadow:var(--shadow)}
+summary{padding:14px 0;font-weight:600;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"›";float:right;color:var(--muted);transition:transform .2s}
+details[open] summary:after{transform:rotate(90deg)}
+.muted{color:var(--muted)}
+.center{text-align:center}
+.tag{display:inline-block;font-size:13px;color:var(--muted);background:var(--field);border-radius:8px;padding:2px 8px;margin:4px 4px 0 0}
+footer{margin-top:28px;text-align:center;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+(() => {
+const de = (navigator.language || "en").toLowerCase().startsWith("de");
+const T = (d, e) => de ? d : e;
+const $app = document.getElementById("app");
+const q = new URLSearchParams(location.search);
+if (q.get("t")) { localStorage.setItem("ambihue-token", q.get("t")); history.replaceState(null, "", "/"); }
+const token = localStorage.getItem("ambihue-token");
+let S = {};               // state from the TV
+let step = null;          // current wizard step or "settings"
+let timers = [];
+
+const STEPS = ["welcome", "bridge", "area", "tv", "lights", "test"];
+
+async function api(path, body) {
+  const r = await fetch("/api/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "X-Token": token || "", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  if (r.status === 403) { noToken(); throw new Error("token"); }
+  return r.json();
+}
+const refresh = async () => (S = await api("state"));
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function clearTimers() { timers.forEach(clearInterval); timers = []; }
+function render(html) { clearTimers(); $app.innerHTML = `<div class="screen">${html}</div>`; window.scrollTo(0, 0); }
+function on(id, ev, fn) { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); }
+function progress(name) {
+  const i = STEPS.indexOf(name);
+  return `<div class="progress">${STEPS.map((_, k) => `<i class="${k <= i ? "on" : ""}"></i>`).join("")}</div>`;
+}
+function go(name) { step = name; (screens[name] || screens.settings)(); }
+
+function noToken() {
+  render(`<h1>${T("Bitte QR-Code scannen", "Please scan the QR code")}</h1>
+  <p>${T("Öffne die App „Ambilight + Hue“ auf dem Fernseher und scanne den QR-Code mit der Kamera deines Handys.",
+         "Open the “Ambilight + Hue” app on your TV and scan the QR code with your phone’s camera.")}</p>`);
+}
+
+/* ---------- Hue app guide (used in setup and in help) ---------- */
+const guide = () => `
+<ol class="steps">
+  <li>${T("Öffne die <b>Philips Hue App</b> auf deinem Handy.", "Open the <b>Philips Hue app</b> on your phone.")}</li>
+  <li>${T("Tippe unten auf <b>Einstellungen</b> und dann auf <b>Entertainment-Bereiche</b>.", "Tap <b>Settings</b> at the bottom, then <b>Entertainment areas</b>.")}</li>
+  <li>${T("Tippe auf <b>+</b> (Bereich erstellen) und wähle <b>TV</b> als Art.", "Tap <b>+</b> (create area) and choose <b>TV</b> as the type.")}</li>
+  <li>${T("Wähle die Lampen rund um den Fernseher aus – z.&nbsp;B. Lightstrip, Play-Leisten, Stehlampen.", "Select the lights around the TV – e.g. light strip, Play bars, floor lamps.")}</li>
+  <li>${T("Platziere die Lampen im Raumplan so, wie sie wirklich stehen: links/rechts vom TV, davor oder dahinter, oben oder unten.", "Place the lights on the room map where they really are: left/right of the TV, in front or behind, high or low.")}</li>
+  <li>${T("Tippe auf <b>Fertig</b>. Komm dann hierher zurück und tippe auf <b>Aktualisieren</b>.", "Tap <b>Done</b>. Then come back here and tap <b>Refresh</b>.")}</li>
+</ol>
+<div class="note">${T("Wichtig: Ein <b>Raum</b> oder eine <b>Zone</b> reicht nicht – es muss ein <b>Entertainment-Bereich</b> sein.",
+  "Important: a <b>room</b> or <b>zone</b> is not enough – it has to be an <b>entertainment area</b>.")}</div>`;
+
+const faq = () => `
+<details><summary>${T("So legst du einen Entertainment-Bereich an", "How to create an entertainment area")}</summary>${guide()}</details>
+<details><summary>${T("Die Lampen reagieren nicht", "The lights don’t react")}</summary>
+<p>${T("Prüfe, ob Ambilight am Fernseher eingeschaltet ist (Sync-Modus „Wenn Ambilight an ist“). Es kann immer nur eine App gleichzeitig einen Entertainment-Bereich steuern – beende z.&nbsp;B. Hue Sync auf dem Computer.",
+       "Check that Ambilight is switched on (sync mode “While Ambilight is on”). Only one app at a time can drive an entertainment area – close e.g. Hue Sync on your computer.")}</p></details>
+<details><summary>${T("Was passiert, wenn Ambilight ausgeht?", "What happens when Ambilight turns off?")}</summary>
+<p>${T("Die Lampen kehren zur vorherigen Hue-Szene bzw. ihrem vorherigen Zustand zurück. Ab dann steuerst du sie wie gewohnt über die Hue-App.",
+       "The lights return to the previous Hue scene or state. From then on you control them in the Hue app as usual.")}</p></details>
+<details><summary>${T("Farben passen nicht zum Bild", "Colours don’t match the picture")}</summary>
+<p>${T("Platziere die Lampen in der Hue-App genauer. Ist ein Lightstrip breiter als der Fernseher, trag unter „Lampen“ seine Länge ein.",
+       "Place the lights more precisely in the Hue app. If a light strip is wider than the TV, enter its length under “Lights”.")}</p></details>`;
+
+/* ---------- screens ---------- */
+const screens = {
+  welcome() {
+    render(`${progress("welcome")}
+    <div class="eyebrow">Ambilight + Hue</div>
+    <h1>${T("Willkommen", "Welcome")}</h1>
+    <p>${T("Deine Philips Hue Lampen folgen dem Ambilight deines Fernsehers – sobald du Ambilight einschaltest. Schaltest du es aus, übernimmt wieder die Hue-App.",
+           "Your Philips Hue lights follow your TV’s Ambilight – as soon as you switch Ambilight on. Switch it off and the Hue app takes over again.")}</p>
+    <div class="card"><ol class="steps">
+      <li>${T("Hue Bridge verbinden", "Connect the Hue Bridge")}</li>
+      <li>${T("Entertainment-Bereich wählen", "Choose an entertainment area")}</li>
+      <li>${T("Fernseher koppeln", "Pair the TV")}</li>
+      <li>${T("Lampen feinjustieren und testen", "Fine-tune lights and test")}</li>
+    </ol></div>
+    <p class="muted" style="font-size:15px">${T("Dauert etwa 3 Minuten. Du brauchst Zugang zur Hue Bridge und die Fernbedienung.",
+      "Takes about 3 minutes. You’ll need access to the Hue Bridge and the remote.")}</p>
+    <button class="btn" id="next">${T("Los geht’s", "Get started")}</button>`);
+    on("next", "click", () => go(S.huePaired ? "area" : "bridge"));
+  },
+
+  async bridge() {
+    render(`${progress("bridge")}
+    <div class="eyebrow">${T("Schritt 1 von 5", "Step 1 of 5")}</div>
+    <h1>${T("Hue Bridge finden", "Find the Hue Bridge")}</h1>
+    <p id="msg"><span class="spinner"></span>&nbsp; ${T("Suche im Netzwerk …", "Searching your network …")}</p>
+    <div id="body"></div>`);
+    let r = await api("hue/discover", {}).catch(() => ({}));
+    const body = document.getElementById("body"), msg = document.getElementById("msg");
+    if (!r.ip) {
+      msg.textContent = T("Keine Bridge gefunden. Gib ihre IP-Adresse ein (steht in der Hue-App unter Einstellungen → Bridges).",
+                          "No bridge found. Enter its IP address (Hue app → Settings → Bridges).");
+      body.innerHTML = `<div class="card"><input id="ip" type="text" inputmode="decimal" placeholder="192.168.1.20"></div>
+        <button class="btn" id="use">${T("Weiter", "Continue")}</button>`;
+      on("use", "click", () => link(document.getElementById("ip").value.trim()));
+      return;
+    }
+    link(r.ip);
+
+    function link(ip) {
+      msg.innerHTML = T("Bridge gefunden", "Bridge found") + ` <span class="tag">${esc(ip)}</span>`;
+      body.innerHTML = `
+      <div class="hero"><svg class="pulse" width="160" height="160" viewBox="0 0 120 120">
+        <circle class="ring" cx="60" cy="60" r="44" fill="none" stroke="var(--accent)" stroke-width="3"/>
+        <rect x="22" y="22" width="76" height="76" rx="18" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>
+        <circle cx="60" cy="60" r="16" fill="var(--accent)"/></svg></div>
+      <h2 class="center">${T("Drück jetzt den runden Knopf<br>oben auf der Hue Bridge", "Now press the round button<br>on top of the Hue Bridge")}</h2>
+      <p class="center" id="cd"></p>`;
+      let left = 60, busy = false;
+      const tick = async () => {
+        document.getElementById("cd") && (document.getElementById("cd").textContent = T(`Warte auf Knopfdruck … ${left}s`, `Waiting for the button … ${left}s`));
+        if (left-- <= 0) {
+          clearTimers();
+          body.innerHTML += `<button class="btn" id="again">${T("Nochmal versuchen", "Try again")}</button>`;
+          on("again", "click", () => link(ip));
+          return;
+        }
+        if (busy || left % 2) return;
+        busy = true;
+        const p = await api("hue/pair", { ip }).catch(() => ({}));
+        busy = false;
+        if (p.ok) { clearTimers(); await refresh(); go("area"); }
+      };
+      tick(); timers.push(setInterval(tick, 1000));
+    }
+  },
+
+  async area() {
+    render(`${progress("area")}
+    <div class="eyebrow">${T("Schritt 2 von 5", "Step 2 of 5")}</div>
+    <h1>${T("Entertainment-Bereich", "Entertainment area")}</h1>
+    <p>${T("Wähle den Bereich mit den Lampen rund um deinen Fernseher. Du legst ihn in der Hue-App an.",
+           "Choose the area with the lights around your TV. You create it in the Hue app.")}</p>
+    <div id="list"><p><span class="spinner"></span></p></div>
+    <details id="howto"><summary>${T("So legst du einen Bereich an", "How to create an area")}</summary>${guide()}</details>
+    <button class="btn soft" id="reload">${T("Aktualisieren", "Refresh")}</button>
+    <button class="btn" id="next" disabled>${T("Weiter", "Continue")}</button>`);
+    let chosen = S.areaId;
+    on("reload", "click", load);
+    on("next", "click", async () => { await api("area", { id: chosen }); await refresh(); go(S.tvPaired ? "lights" : "tv"); });
+    load();
+    async function load() {
+      const list = document.getElementById("list");
+      list.innerHTML = `<p><span class="spinner"></span></p>`;
+      const r = await api("areas").catch(() => ({ areas: [] }));
+      const areas = r.areas || [];
+      if (!areas.length) {
+        list.innerHTML = `<div class="note">${T("Noch kein Entertainment-Bereich vorhanden. Leg einen in der Hue-App an:", "No entertainment area yet. Create one in the Hue app:")}</div>`;
+        document.getElementById("howto").open = true;
+        return;
+      }
+      if (areas.length === 1 && !chosen) chosen = areas[0].id;
+      list.innerHTML = areas.map(a => `
+        <button class="choice ${a.id === chosen ? "on" : ""}" data-id="${esc(a.id)}"><span class="dot"></span>
+          <span class="grow"><b>${esc(a.name)}</b><br>${a.lights.map(l => `<span class="tag">${esc(l)}</span>`).join("") || `<small class="muted">${a.channels} ${T("Kanäle", "channels")}</small>`}</span>
+        </button>`).join("");
+      list.querySelectorAll(".choice").forEach(b => b.onclick = () => {
+        chosen = b.dataset.id;
+        list.querySelectorAll(".choice").forEach(x => x.classList.toggle("on", x === b));
+        document.getElementById("next").disabled = false;
+      });
+      document.getElementById("next").disabled = !chosen;
+    }
+  },
+
+  tv() {
+    render(`${progress("tv")}
+    <div class="eyebrow">${T("Schritt 3 von 5", "Step 3 of 5")}</div>
+    <h1>${T("Fernseher koppeln", "Pair the TV")}</h1>
+    <p>${T("Damit die App die Ambilight-Farben lesen darf, zeigt der Fernseher gleich einen 4-stelligen Code.",
+           "So the app may read the Ambilight colours, the TV will show a 4-digit code.")}</p>
+    <div id="body"><button class="btn" id="req">${T("Code am Fernseher anzeigen", "Show code on the TV")}</button></div>`);
+    on("req", "click", request);
+    async function request() {
+      const body = document.getElementById("body");
+      body.innerHTML = `<p><span class="spinner"></span></p>`;
+      const r = await api("tv/request", {}).catch(e => ({ error: e.message }));
+      if (!r.ok) {
+        body.innerHTML = `<div class="note">${T("Der Fernseher antwortet nicht.", "The TV did not respond.")} <small>${esc(r.error)}</small></div>
+          <button class="btn" id="req">${T("Nochmal", "Try again")}</button>`;
+        on("req", "click", request); return;
+      }
+      body.innerHTML = `<div class="card"><p class="center">${T("Code vom Fernseher eingeben", "Enter the code shown on the TV")}</p>
+        <input id="pin" class="pin" type="tel" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="••••"></div>
+        <button class="btn" id="ok" disabled>${T("Koppeln", "Pair")}</button>
+        <button class="btn ghost" id="req">${T("Neuen Code anzeigen", "Show a new code")}</button>`;
+      const pin = document.getElementById("pin");
+      pin.focus();
+      pin.oninput = () => {
+        pin.value = pin.value.replace(/\D/g, "").slice(0, 4);
+        document.getElementById("ok").disabled = pin.value.length !== 4;
+        if (pin.value.length === 4) document.getElementById("ok").click();
+      };
+      on("req", "click", request);
+      on("ok", "click", async () => {
+        const ok = document.getElementById("ok");
+        if (ok.dataset.busy) return; ok.dataset.busy = "1"; ok.innerHTML = '<span class="spinner"></span>';
+        const g = await api("tv/grant", { pin: pin.value }).catch(() => ({}));
+        if (g.ok) { await refresh(); go("lights"); }
+        else { pin.value = ""; pin.placeholder = T("falsch", "wrong"); ok.disabled = true; delete ok.dataset.busy; ok.textContent = T("Koppeln", "Pair"); }
+      });
+    }
+  },
+
+  lights() { lightsForm(true); },
+
+  test() {
+    render(`${progress("test")}
+    <div class="eyebrow">${T("Schritt 5 von 5", "Step 5 of 5")}</div>
+    <h1>${T("Ausprobieren", "Try it out")}</h1>
+    <p>${T("Schalte jetzt Ambilight mit der Fernbedienung ein. Deine Lampen sollten innerhalb von 2 Sekunden mitmachen.",
+           "Now switch Ambilight on with the remote. Your lights should join in within 2 seconds.")}</p>
+    <div class="card"><div class="status" id="st"><i></i><span>…</span></div><p id="sub" style="margin:8px 0 0;font-size:15px"></p></div>
+    <button class="btn" id="done">${T("Fertig", "Done")}</button>`);
+    const upd = async () => {
+      await refresh().catch(() => {});
+      const st = document.getElementById("st"), sub = document.getElementById("sub");
+      if (!st) return;
+      const [cls, txt, s2] = statusText();
+      st.className = "status " + cls; st.querySelector("span").textContent = txt; sub.textContent = s2;
+    };
+    upd(); timers.push(setInterval(upd, 1000));
+    on("done", "click", () => go("settings"));
+  },
+
+  settings() {
+    const modes = [["ambilight", T("Mit Ambilight", "With Ambilight")], ["always", T("Immer", "Always")], ["off", T("Aus", "Off")]];
+    render(`
+    <div class="eyebrow">Ambilight + Hue</div>
+    <h1>${T("Einstellungen", "Settings")}</h1>
+    <div class="card"><div class="status" id="st"><i></i><span>…</span></div><p id="sub" style="margin:8px 0 0;font-size:15px"></p></div>
+
+    <h2>Sync</h2>
+    <div class="card">
+      <div class="seg" id="mode">${modes.map(([v, l]) => `<button data-v="${v}" class="${S.mode === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p style="margin:10px 0 0;font-size:14px">${T("„Mit Ambilight“: Hue folgt dem Fernseher nur, solange Ambilight eingeschaltet ist.",
+        "“With Ambilight”: Hue follows the TV only while Ambilight is on.")}</p>
+    </div>
+
+    <h2>${T("Bild", "Look")}</h2>
+    <div class="card">
+      ${slider("smoothingMs", T("Weichheit", "Smoothness"), 0, 1500, 50, S.smoothingMs, v => v + " ms")}
+      ${slider("brightness", T("Helligkeit", "Brightness"), 10, 100, 5, Math.round(S.brightness * 100), v => v + " %")}
+      ${slider("saturation", T("Sättigung", "Saturation"), 50, 180, 5, Math.round(S.saturation * 100), v => v + " %")}
+    </div>
+
+    <h2>${T("Bereich & Lampen", "Area & lights")}</h2>
+    <div class="card">
+      <div class="row"><div class="grow">${T("Entertainment-Bereich", "Entertainment area")}<small>${esc(S.areaName || "–")}</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="area">${T("Ändern", "Change")}</button></div>
+      <div class="row"><div class="grow">${T("Lampen & Lightstrips", "Lights & strips")}<small>${T("TV-Breite", "TV width")} ${S.tvWidthCm} cm</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="lights">${T("Anpassen", "Adjust")}</button></div>
+    </div>
+
+    <h2>${T("Hilfe", "Help")}</h2>
+    ${faq()}
+
+    <h2>${T("Verbindungen", "Connections")}</h2>
+    <div class="card">
+      <div class="row"><div class="grow">Hue Bridge<small>${esc(S.bridgeIp || "–")}</small></div><button class="btn ghost" style="width:auto;margin:0" id="rehue">${T("Neu koppeln", "Re-pair")}</button></div>
+      <div class="row"><div class="grow">${T("Fernseher", "TV")}<small>${S.tvPaired ? T("gekoppelt", "paired") : "–"}</small></div><button class="btn ghost" style="width:auto;margin:0" id="retv">${T("Neu koppeln", "Re-pair")}</button></div>
+    </div>
+    <button class="btn danger" id="reset">${T("Alles zurücksetzen", "Reset everything")}</button>
+    <footer>Ambilight + Hue ${esc(S.version)}<br>${T("Inoffizielles Projekt – nicht mit Philips, TP Vision oder Signify verbunden.", "Unofficial project – not affiliated with Philips, TP Vision or Signify.")}</footer>`);
+
+    document.querySelectorAll("#mode button").forEach(b => b.onclick = async () => {
+      document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
+      await api("settings", { mode: b.dataset.v });
+    });
+    bindSliders();
+    on("area", "click", () => go("area"));
+    on("lights", "click", () => lightsForm(false));
+    on("rehue", "click", async () => { await api("reset", { what: "hue" }); await refresh(); go("bridge"); });
+    on("retv", "click", async () => { await api("reset", { what: "tv" }); await refresh(); go("tv"); });
+    on("reset", "click", async () => {
+      if (!confirm(T("Alle Kopplungen löschen und neu einrichten?", "Remove all pairings and set up again?"))) return;
+      await api("reset", { what: "all" }); await refresh(); go("welcome");
+    });
+    const upd = async () => {
+      await refresh().catch(() => {});
+      const st = document.getElementById("st"), sub = document.getElementById("sub");
+      if (!st) return;
+      const [cls, txt, s2] = statusText();
+      st.className = "status " + cls; st.querySelector("span").textContent = txt; sub.textContent = s2;
+    };
+    upd(); timers.push(setInterval(upd, 2000));
+  }
+};
+
+function statusText() {
+  if (S.mode === "off") return ["", T("Ausgeschaltet", "Turned off"), T("Hue wird nicht vom Fernseher gesteuert.", "Hue is not controlled by the TV.")];
+  switch (S.status) {
+    case "SYNCING": return ["ok", T("Aktiv – Hue folgt dem Ambilight", "Active – Hue follows Ambilight"), `${Math.round(S.fps)} ${T("Bilder/s", "updates/s")}`];
+    case "WAITING": return ["wait", T("Wartet auf Ambilight", "Waiting for Ambilight"), T("Schalte Ambilight mit der Fernbedienung ein.", "Switch Ambilight on with the remote.")];
+    case "ERROR": return ["err", T("Problem", "Problem"), S.error || ""];
+    default: return ["", T("Bereit", "Ready"), S.mode === "always" ? T("Wartet auf den Fernseher …", "Waiting for the TV …") : ""];
+  }
+}
+
+function slider(key, label, min, max, stepv, val, fmt) {
+  return `<div class="row" style="display:block"><div style="display:flex"><span class="grow">${label}</span><span class="muted" id="${key}-v">${fmt(val)}</span></div>
+    <input type="range" id="${key}" min="${min}" max="${max}" step="${stepv}" value="${val}" data-fmt="${key === "smoothingMs" ? "ms" : "%"}"></div>`;
+}
+function bindSliders() {
+  let t;
+  document.querySelectorAll("input[type=range]").forEach(r => r.oninput = () => {
+    document.getElementById(r.id + "-v").textContent = r.value + (r.dataset.fmt === "ms" ? " ms" : " %");
+    clearTimeout(t);
+    t = setTimeout(() => api("settings", { [r.id]: r.id === "smoothingMs" ? +r.value : r.value / 100 }), 250);
+  });
+}
+
+async function lightsForm(wizard) {
+  await refresh();
+  if (!S.knownLights.length && S.areaId) { await api("area", { id: S.areaId }).catch(() => {}); await refresh(); }
+  const L = S.lights || {};
+  const inch = Math.round(S.tvWidthCm / 2.214);
+  render(`${wizard ? progress("lights") + `<div class="eyebrow">${T("Schritt 4 von 5", "Step 4 of 5")}</div>` : ""}
+  <h1>${T("Lampen feinjustieren", "Fine-tune lights")}</h1>
+  <p>${T("Die Position der Lampen kommt aus der Hue-App. Hier sagst du nur noch, wie groß dein Fernseher ist und ob ein Lightstrip breiter ist als der Fernseher.",
+         "Light positions come from the Hue app. Here you only tell the app how big your TV is and whether a light strip is wider than the TV.")}</p>
+  <h2>${T("Fernseher", "TV")}</h2>
+  <div class="card">
+    <div class="row"><div class="grow">${T("Bildschirmdiagonale", "Screen size")}</div>
+      <select id="inch" style="width:120px">${[32, 40, 42, 43, 48, 50, 55, 58, 60, 65, 70, 75, 77, 83, 85, 97, 98, 100].map(i => `<option ${i === inch ? "selected" : ""} value="${i}">${i}″</option>`).join("")}<option value="0" ${[32,40,42,43,48,50,55,58,60,65,70,75,77,83,85,97,98,100].includes(inch) ? "" : "selected"}>${T("andere", "other")}</option></select></div>
+    <div class="row"><div class="grow">${T("Bildbreite", "Picture width")}<small>${T("wird aus der Diagonale berechnet", "calculated from the screen size")}</small></div><input id="w" class="short" type="number" value="${S.tvWidthCm}"> cm</div>
+  </div>
+  <h2>Lightstrips</h2>
+  <div class="card" id="ls">${S.knownLights.length ? S.knownLights.map((n, i) => {
+    const o = L[n]; const wide = !!(o && o.lengthCm > 0);
+    return `<div class="row" style="flex-wrap:wrap"><div class="grow"><b>${esc(n)}</b><small>${T("Breiter als der Fernseher?", "Wider than the TV?")}</small></div>
+      <label class="switch"><input type="checkbox" data-i="${i}" ${wide ? "checked" : ""}><span></span></label>
+      <div style="width:100%;display:${wide ? "flex" : "none"};align-items:center;gap:10px;margin-top:10px" id="len${i}">
+        <span class="grow muted" style="font-size:15px">${T("Länge des Strips", "Strip length")}</span><input class="short" type="number" id="l${i}" value="${wide ? o.lengthCm : 200}"> cm</div></div>`;
+  }).join("") : `<p>${T("Keine Lampen gefunden.", "No lights found.")}</p>`}</div>
+  <p style="font-size:14px">${T("Bei breiten Strips liegt das Bild auf der Fernsehbreite in der Mitte; die Enden tragen die Randfarbe weiter und blenden aus.",
+       "For wide strips the picture covers the TV-wide middle; the ends carry the edge colour and fade out.")}</p>
+  <button class="btn" id="save">${wizard ? T("Weiter", "Continue") : T("Sichern", "Save")}</button>
+  ${wizard ? "" : `<button class="btn ghost" id="back">${T("Abbrechen", "Cancel")}</button>`}`);
+  on("inch", "change", e => { const v = +e.target.value; if (v) document.getElementById("w").value = Math.round(v * 2.214); });
+  document.querySelectorAll("#ls input[type=checkbox]").forEach(c => c.onchange = () => {
+    document.getElementById("len" + c.dataset.i).style.display = c.checked ? "flex" : "none";
+  });
+  on("back", "click", () => go("settings"));
+  on("save", "click", async () => {
+    const lights = {};
+    S.knownLights.forEach((n, i) => {
+      const c = document.querySelector(`#ls input[data-i="${i}"]`);
+      const len = +document.getElementById("l" + i).value;
+      if (c && c.checked && len > 0) lights[n] = { lengthCm: len, fade: true };
+    });
+    await api("settings", { tvWidthCm: +document.getElementById("w").value, lights });
+    await refresh();
+    go(wizard ? "test" : "settings");
+  });
+}
+
+/* ---------- start ---------- */
+(async () => {
+  if (!token) return noToken();
+  try { await refresh(); } catch (e) { if (e.message !== "token") render(`<h1>${T("Fernseher nicht erreichbar", "TV not reachable")}</h1><p>${T("Ist das Handy im selben WLAN?", "Is your phone on the same Wi-Fi?")}</p>`); return; }
+  if (S.ready) go("settings");
+  else if (!S.huePaired && !S.tvPaired) go("welcome");
+  else if (!S.huePaired) go("bridge");
+  else if (!S.areaId) go("area");
+  else go("tv");
+})();
+})();
+</script>
+</body>
+</html>

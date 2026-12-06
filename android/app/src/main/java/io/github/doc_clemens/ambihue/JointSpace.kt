@@ -129,19 +129,21 @@ class JointSpace(var host: String, var user: String? = null, var pass: String? =
 
     /** Is Ambilight switched on at the TV? (ambilight/power is unreliable on Android TVs; the style is not.) */
     /** (style node, "off" child) from the TV's settings menu; node ids differ per model, so look them up by name. */
-    @Volatile private var styleNodes: Pair<Long, Long>? = null
 
     private fun findStyleNodes(): Pair<Long, Long>? {
         styleNodes?.let { return it }
-        val root = get("menuitems/settings/structure").json()?.optJSONObject("node") ?: return null
+        val r = get("menuitems/settings/structure")
+        val root = r.json()?.optJSONObject("node")
+        if (root == null) { debug("structure: ${r.code} ${r.body.take(120)}"); return null }
         fun find(n: JSONObject, ctx: String): JSONObject? {
             if (n.optString("context") == ctx) return n
             val kids = n.optJSONObject("data")?.optJSONArray("nodes") ?: return null
             for (i in 0 until kids.length()) find(kids.getJSONObject(i), ctx)?.let { return it }
             return null
         }
-        val style = find(root, "ambilight_style") ?: return null
-        val off = find(style, "ambilight_off") ?: return null
+        val style = find(root, "ambilight_style") ?: return null.also { debug("structure: no ambilight_style node") }
+        val off = find(style, "ambilight_off") ?: return null.also { debug("structure: no ambilight_off node") }
+        debug("style node ${style.optLong("node_id")}, off node ${off.optLong("node_id")}")
         return (style.getLong("node_id") to off.getLong("node_id")).also { styleNodes = it }
     }
 
@@ -153,15 +155,24 @@ class JointSpace(var host: String, var user: String? = null, var pass: String? =
     fun ambilightOn(): Boolean? {
         findStyleNodes()?.let { (style, off) ->
             val body = JSONObject().put("nodes", org.json.JSONArray().put(JSONObject().put("nodeid", style)))
-            val active = post("menuitems/settings/current", body).json()?.optJSONArray("values")
+            val r = post("menuitems/settings/current", body)
+            val active = r.json()?.optJSONArray("values")
                 ?.optJSONObject(0)?.optJSONObject("value")?.optJSONObject("data")?.optLong("activenode_id", -1L) ?: -1L
+            debug("style active=$active (http ${r.code})")
             if (active > 0) return active != off
         }
         val style = get("ambilight/currentconfiguration").json()?.optString("styleName") ?: return null
         return !style.equals("OFF", true)
     }
 
+    private fun debug(msg: String) {
+        if (msg != lastDebug) { lastDebug = msg; android.util.Log.i("AmbiHue", "tv: $msg") }
+    }
+
     companion object {
+        /** Cached per process: the menu structure is ~100 kB and does not change. */
+        @Volatile private var styleNodes: Pair<Long, Long>? = null
+        @Volatile private var lastDebug: String? = null
         const val SECRET = "ZmVay1EQVFOaZhwQ4Kv81ypLAZNczV9sG4KkseXWn1NEk6cXmPKO/MCa9sryslvLCFMnNe4Z4CPXzToowvhHvA=="
     }
 }
