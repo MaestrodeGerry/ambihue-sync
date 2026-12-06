@@ -23,7 +23,7 @@ class Mapper(
     tvWidthCm: Int,
     private val spread: Float = 0.3f,
     /** TVs without bottom LEDs: "bottom" = estimate from the lowest side zones, "top" = top-edge columns, "mix" = both. */
-    private val bottomSource: String = "bottom",
+    private val bottomSource: String = "mix",
 ) {
     private val zones = HashMap<Zone, FloatArray>()
     private val mapping = HashMap<Int, List<Pair<Float, Zone>>>()
@@ -128,8 +128,8 @@ class Mapper(
 
     /**
      * No bottom LEDs: synthesise the bottom edge. "bottom": soft gradient between the lowest side zones
-     * (the next zone up weighted in a little); "top": picture columns from the top edge; "mix": top columns
-     * in the middle, blended into the lowest side zones at the corners.
+     * (the next zone up weighted in a little); "top": picture columns from the top edge; "mix" (default): 2-D
+     * interpolation of all zones – each top column corrected by the top-to-bottom change seen at the sides.
      */
     private fun withVirtualBottom(cols: Map<Zone, FloatArray>): Map<Zone, FloatArray> {
         if (hasBottom) return cols
@@ -149,7 +149,13 @@ class Mapper(
             out[k] = when {
                 top == null || bottomSource == "bottom" -> side
                 bottomSource == "top" -> top
-                else -> min(1f, abs(u)).pow(4).let { e -> FloatArray(3) { side[it] * e + top[it] * (1 - e) } }
+                else -> {
+                    // Coons patch: the top-edge column above, shifted by how the colour changes from top to bottom
+                    // at the two sides (lowest side zones vs. top corners), blended linearly across the picture.
+                    // Every column keeps its own colour, the corners match the lowest side LEDs exactly.
+                    val tl = cols[tops.first().second]!!; val tr = cols[tops.last().second]!!
+                    FloatArray(3) { (top[it] + (l[it] - tl[it]) * (1 - t) + (r[it] - tr[it]) * t).coerceIn(0f, 1f) }
+                }
             }
         }
         return out

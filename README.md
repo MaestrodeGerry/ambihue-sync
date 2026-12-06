@@ -56,7 +56,7 @@ The phone page is only reachable in your local network and every request needs t
   normal Hue API with **5 colour points** instead (~5 updates/s, the bridge blends smoothly). Per-point brightness is not
   possible there, so strip ends beyond the TV carry the edge colour without fading.
 - The TV's JointSPACE API is only *read*; writing Ambilight colours through it is slow (~4/s) and can crash the API service.
-- TVs without bottom Ambilight LEDs: the bottom edge is estimated from the lowest side zones (selectable in *Align*: bottom edge / mix / top edge).
+- TVs without bottom Ambilight LEDs: the bottom edge is estimated by interpolating all zones (selectable in *Align*: whole picture / sides only / top edge).
 - Strip mounted the other way round (cable on the right)? Use *Reverse direction* in *Align*.
 
 ## Build

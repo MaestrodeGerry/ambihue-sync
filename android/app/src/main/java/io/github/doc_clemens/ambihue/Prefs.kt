@@ -22,7 +22,7 @@ class Prefs(ctx: Context) {
     var smoothingMs: Int get() = p.getInt("smoothing_ms", 300); set(v) = p.edit().putInt("smoothing_ms", v).apply()
     var brightness: Float get() = p.getFloat("brightness", 1f); set(v) = p.edit().putFloat("brightness", v).apply()
     /** Where the strip under the TV takes its colours from on TVs without bottom LEDs: bottom | top | mix */
-    var colorSource: String get() = p.getString("color_source", "bottom")!!; set(v) = p.edit().putString("color_source", v).apply()
+    var colorSource: String get() = p.getString("color_source", "mix")!!; set(v) = p.edit().putString("color_source", v).apply()
     var saturation: Float get() = p.getFloat("saturation", 1f); set(v) = p.edit().putFloat("saturation", v).apply()
     /** Picture width: set by the user, else derived from the TV's model number (e.g. 55" -> 122 cm). 0 resets to automatic. */
     var tvWidthCm: Int
