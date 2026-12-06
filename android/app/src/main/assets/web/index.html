@@ -79,6 +79,16 @@ details[open] summary:after{transform:rotate(90deg)}
 .muted{color:var(--muted)}
 .center{text-align:center}
 .tag{display:inline-block;font-size:13px;color:var(--muted);background:var(--field);border-radius:8px;padding:2px 8px;margin:4px 4px 0 0}
+.dual{position:relative;height:36px;margin:4px 0}
+.dual input[type=range]{position:absolute;left:0;right:0;top:6px;width:100%;margin:0;pointer-events:none;background:none;-webkit-appearance:none;appearance:none;height:24px}
+.dual input[type=range]::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35);border:0;cursor:grab}
+.dual input[type=range]::-moz-range-thumb{pointer-events:auto;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35);border:0}
+.dual input[type=range]::-webkit-slider-runnable-track{background:none}
+.dual .track{position:absolute;left:14px;right:14px;top:16px;height:4px;border-radius:2px;background:var(--line)}
+.dual .fill{position:absolute;top:16px;height:4px;border-radius:2px;background:var(--accent)}
+.kv{display:flex;justify-content:space-between;font-size:15px;padding:4px 0}
+.kv b{font-variant-numeric:tabular-nums}
+.mini{width:auto;margin:0;padding:8px 14px;font-size:15px}
 footer{margin-top:28px;text-align:center;font-size:13px;color:var(--muted)}
 </style>
 </head>
@@ -419,7 +429,8 @@ async function lightsForm(wizard) {
     return `<div class="row" style="flex-wrap:wrap"><div class="grow"><b>${esc(n)}</b><small>${T("Breiter als der Fernseher?", "Wider than the TV?")}</small></div>
       <label class="switch"><input type="checkbox" data-i="${i}" ${wide ? "checked" : ""}><span></span></label>
       <div style="width:100%;display:${wide ? "flex" : "none"};align-items:center;gap:10px;margin-top:10px" id="len${i}">
-        <span class="grow muted" style="font-size:15px">${T("Länge des Strips", "Strip length")}</span><input class="short" type="number" id="l${i}" value="${wide ? o.lengthCm : 200}"> cm</div></div>`;
+        <span class="grow muted" style="font-size:15px">${T("Länge des Strips", "Strip length")}</span><input class="short" type="number" id="l${i}" value="${wide ? o.lengthCm : 200}"> cm
+        <button class="btn soft mini" data-cal="${i}">${T("Ausrichten", "Align")}</button></div></div>`;
   }).join("") : `<p>${T("Keine Lampen gefunden.", "No lights found.")}</p>`}</div>
   <p style="font-size:14px">${T("Bei breiten Strips liegt das Bild auf der Fernsehbreite in der Mitte; die Enden tragen die Randfarbe weiter und blenden aus.",
        "For wide strips the picture covers the TV-wide middle; the ends carry the edge colour and fade out.")}</p>
@@ -430,17 +441,116 @@ async function lightsForm(wizard) {
     document.getElementById("len" + c.dataset.i).style.display = c.checked ? "flex" : "none";
   });
   on("back", "click", () => go("settings"));
+  document.querySelectorAll("[data-cal]").forEach(b => b.onclick = async () => {
+    const i = +b.dataset.cal, n = S.knownLights[i];
+    const w = +document.getElementById("w").value || S.tvWidthCm;
+    if (w !== S.tvWidthCm) { await api("settings", { tvWidthCm: w }); await refresh(); }
+    const o = (S.lights || {})[n] || {};
+    const len = +document.getElementById("l" + i).value || 200;
+    calibrate(n, o.leftCm ?? len / 2, o.rightCm ?? len / 2, () => lightsForm(wizard));
+  });
   on("save", "click", async () => {
     const lights = {};
     S.knownLights.forEach((n, i) => {
       const c = document.querySelector(`#ls input[data-i="${i}"]`);
       const len = +document.getElementById("l" + i).value;
-      if (c && c.checked && len > 0) lights[n] = { lengthCm: len, fade: true };
+      const prev = (S.lights || {})[n];
+      if (c && c.checked && len > 0) lights[n] = (prev && prev.leftCm !== undefined && Math.round(prev.leftCm + prev.rightCm) === len)
+        ? prev : { lengthCm: len, leftCm: len / 2, rightCm: len / 2, fade: true };
     });
     await api("settings", { tvWidthCm: +document.getElementById("w").value, lights });
     await refresh();
     go(wizard ? "test" : "settings");
   });
+}
+
+/* ---------- strip calibration ---------- */
+const BANDS = [[255,40,40],[255,150,0],[255,235,0],[40,220,60],[0,200,255],[40,60,255],[220,40,255]];
+const rgb = b => `rgb(${b[0]},${b[1]},${b[2]})`;
+function bandAt(u) { const i = Math.min(BANDS.length - 1, Math.max(0, Math.floor((Math.max(-1, Math.min(1, u)) + 1) / 2 * BANDS.length))); return BANDS[i]; }
+function fadeAt(u, uL, uR) {
+  if (u < -1 && uL < -1) return Math.max(0, 1 - (-1 - u) / (-1 - uL));
+  if (u > 1 && uR > 1) return Math.max(0, 1 - (u - 1) / (uR - 1));
+  return 1;
+}
+
+async function calibrate(name, left0, right0, back) {
+  const W = S.tvWidthCm, half = W / 2, span = Math.round(half + W * 0.55);   // slider range: -span .. +span cm from TV centre
+  let left = Math.round(left0), right = Math.round(right0), segs = 3, sendT = 0, pending = null, done = false;
+  render(`
+  <div class="eyebrow">${T("Lightstrip ausrichten", "Align light strip")}</div>
+  <h1>${esc(name)}</h1>
+  <p>${T("Auf dem Fernseher siehst du jetzt farbige Streifen. Zieh die beiden Griffe, bis jeder Abschnitt deines Strips die Farbe des Streifens direkt darüber zeigt.",
+         "Your TV now shows coloured bands. Drag both handles until every section of your strip shows the colour of the band right above it.")}</p>
+  <div id="tvhint"></div>
+  <div class="card" style="padding:16px 14px">
+    <svg id="pv" viewBox="0 0 1000 300" style="width:100%;display:block"></svg>
+    <div class="dual"><div class="track"></div><div class="fill" id="fill"></div>
+      <input type="range" id="lh" min="${-span}" max="${span}" step="1" value="${-left}">
+      <input type="range" id="rh" min="${-span}" max="${span}" step="1" value="${right}"></div>
+    <div class="kv"><span>${T("Links über den TV-Rand", "Left beyond TV edge")}</span><b id="kl"></b></div>
+    <div class="kv"><span>${T("Rechts über den TV-Rand", "Right beyond TV edge")}</span><b id="kr"></b></div>
+    <div class="kv"><span>${T("Strip-Länge", "Strip length")}</span><b id="kt"></b></div>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button class="btn soft mini" id="sl">⟵</button><button class="btn soft mini" id="sr">⟶</button>
+      <span class="muted" style="font-size:14px;align-self:center">${T("ganzen Strip verschieben", "shift whole strip")}</span></div>
+  </div>
+  <div class="note" id="seghint"></div>
+  <button class="btn" id="save">${T("Sichern", "Save")}</button>
+  <button class="btn ghost" id="cancel">${T("Abbrechen", "Cancel")}</button>`);
+
+  const X = cm => 500 + cm / span * 486;          // cm from TV centre -> svg x (thumb inset ~14/500)
+  function draw() {
+    const uL = -left / half, uR = right / half;
+    let bands = BANDS.map((b, i) => `<rect x="${X(-half + W * i / BANDS.length)}" y="20" width="${X(-half + W * (i + 1) / BANDS.length) - X(-half + W * i / BANDS.length) + .5}" height="170" fill="${rgb(b)}"/>
+      <text x="${X(-half + W * (i + .5) / BANDS.length)}" y="118" text-anchor="middle" font-size="38" font-weight="700" fill="#fff" style="paint-order:stroke" stroke="rgba(0,0,0,.35)" stroke-width="3">${i + 1}</text>`).join("");
+    let segsSvg = "";
+    for (let k = 0; k < segs; k++) {
+      const a = -left + (left + right) * k / segs, b = -left + (left + right) * (k + 1) / segs;
+      const u = (a + b) / 2 / half, f = Math.max(.15, fadeAt(u, uL, uR)), c = bandAt(u);
+      segsSvg += `<rect x="${X(a) + 1.5}" y="236" width="${Math.max(1, X(b) - X(a) - 3)}" height="26" rx="8" fill="rgb(${c.map(v => Math.round(v * f)).join(",")})"/>`;
+    }
+    document.getElementById("pv").innerHTML = `
+      <rect x="${X(-half) - 10}" y="10" width="${X(half) - X(-half) + 20}" height="190" rx="12" fill="#111"/>${bands}
+      <rect x="${X(-6)}" y="200" width="${X(6) - X(-6)}" height="22" fill="#333"/>
+      <line x1="${X(-half)}" y1="200" x2="${X(-half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
+      <line x1="${X(half)}" y1="200" x2="${X(half)}" y2="290" stroke="var(--muted)" stroke-dasharray="4 5"/>
+      <rect x="${X(-left)}" y="230" width="${X(right) - X(-left)}" height="38" rx="12" fill="var(--field)" stroke="var(--line)"/>${segsSvg}`;
+    const fill = document.getElementById("fill");
+    fill.style.left = `calc(14px + (100% - 28px) * ${(span - left) / (2 * span)})`;
+    fill.style.width = `calc((100% - 28px) * ${(left + right) / (2 * span)})`;
+    const over = v => (v >= 0 ? "+" : "−") + Math.abs(v) + " cm";
+    document.getElementById("kl").textContent = over(Math.round(left - half));
+    document.getElementById("kr").textContent = over(Math.round(right - half));
+    document.getElementById("kt").textContent = Math.round(left + right) + " cm";
+    document.getElementById("seghint").innerHTML = T(`Die Hue-Schnittstelle steuert diesen Strip in <b>${segs} Abschnitten</b>. Die Ausrichtung ist deshalb grob – achte vor allem auf die Abschnitte an den Enden.`,
+      `The Hue interface drives this strip in <b>${segs} sections</b>, so alignment is coarse – focus on the sections at the ends.`);
+  }
+  async function send() {
+    if (done) return;
+    const now = Date.now();
+    if (now - sendT < 90) { clearTimeout(pending); pending = setTimeout(send, 95); return; }
+    sendT = now;
+    const r = await api("calibrate", { light: name, leftCm: left, rightCm: right }).catch(() => ({}));
+    if (r.segments && r.segments !== segs) { segs = r.segments; draw(); }
+    const h = document.getElementById("tvhint");
+    if (h) h.innerHTML = r.tvVisible === false ? `<div class="note">${T("Öffne die App „Ambilight + Hue“ am Fernseher, um das Kalibrierungsbild zu sehen.", "Open the “Ambilight + Hue” app on the TV to see the calibration image.")}</div>` : "";
+  }
+  const lh = document.getElementById("lh"), rh = document.getElementById("rh");
+  lh.oninput = () => { left = Math.max(-(+lh.value), 0); if (-left > right - 20) { left = -(right - 20); } lh.value = -left; draw(); send(); };
+  rh.oninput = () => { right = Math.max(+rh.value, 0); if (right < -left + 20) { right = -left + 20; } rh.value = right; draw(); send(); };
+  const shift = d => { left = Math.max(0, left - d); right = Math.max(0, right + d); lh.value = -left; rh.value = right; draw(); send(); };
+  on("sl", "click", () => shift(-2)); on("sr", "click", () => shift(2));
+  const finish = async save => {
+    done = true; clearTimeout(pending);
+    await api("calibrate/stop", { save }).catch(() => {});
+    await refresh(); back();
+  };
+  on("save", "click", () => finish(true));
+  on("cancel", "click", () => finish(false));
+  window.onpagehide = () => { if (!done) navigator.sendBeacon("/api/calibrate/stop?t=" + encodeURIComponent(token), JSON.stringify({ save: false })); };
+  draw(); send();
+  timers.push(setInterval(() => { if (!done) { sendT = 0; send(); } }, 20000));   // keep-alive
 }
 
 /* ---------- start ---------- */

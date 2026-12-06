@@ -52,7 +52,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         })
         web = WebConfig(this, prefs).also { it.start() }
         running.set(true)
-        worker = Thread(::loop, "ambihue-sync").also { it.start() }
+        worker = Thread(::loop, "ambihue-sync").also { workerRef = it; it.start() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -88,6 +88,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
     private fun loop() {
         while (running.get()) {
             try {
+                if (Calibration.active && prefs.huePaired && prefs.areaId != null) { calibrationSession(); continue }
                 if (!prefs.ready || prefs.mode == "off" || !screenOn.get()) { status.set(Status.IDLE); sleep(2000); continue }
                 val tv = JointSpace(prefs.tvHost, prefs.tvUser, prefs.tvPass)
                 if (prefs.mode == "ambilight" && !ambilightOn(tv)) { status.set(Status.WAITING); sleep(1500); continue }
@@ -148,7 +149,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
 
         try {
             var frames = 0; var tStat = System.currentTimeMillis()
-            while (running.get() && active.get() && screenOn.get() && prefs.mode != "off") {
+            while (running.get() && active.get() && screenOn.get() && prefs.mode != "off" && !Calibration.active) {
                 val t0 = System.currentTimeMillis()
                 if (configChanged) {
                     configChanged = false
@@ -171,7 +172,36 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         }
     }
 
-    enum class Status { IDLE, WAITING, SYNCING, ERROR }
+    /** Strip calibration: stream the colour band above each strip segment, live, while the phone moves the ends. */
+    private fun calibrationSession() {
+        val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
+        val area = hue.areas().firstOrNull { it.id == prefs.areaId } ?: run { Calibration.stop(); throw IllegalStateException("entertainment area not found") }
+        val names = hue.channelNames(area)
+        val xs = (0 until area.channels.length()).associate {
+            val ch = area.channels.getJSONObject(it)
+            ch.getInt("channel_id") to ch.getJSONObject("position").getDouble("x")
+        }
+        val stream = HueStream(hue, area, prefs.clientKey!!)
+        stream.start()
+        status.set(Status.CALIBRATING)
+        try {
+            while (running.get() && Calibration.active) {
+                val t0 = System.currentTimeMillis()
+                if (t0 - Calibration.lastTouch > 180_000) { Calibration.stop(); break }
+                val name = Calibration.light ?: break
+                val strip = names.filter { it.value == name }.keys.sortedBy { xs[it] }
+                Calibration.segments = strip.size
+                stream.send(Calibration.frame(xs.keys.toList(), strip, prefs.tvWidthCm))
+                val wait = 40 - (System.currentTimeMillis() - t0)
+                if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
+            }
+        } finally {
+            stream.stop()
+            status.set(Status.IDLE)
+        }
+    }
+
+    enum class Status { IDLE, WAITING, SYNCING, CALIBRATING, ERROR }
 
     companion object {
         const val TAG = "AmbiHue"
@@ -179,6 +209,10 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val lastError = AtomicReference("")
         val fps = AtomicReference(0f)
         val knownLights = AtomicReference<List<String>>(emptyList())
+
+        @Volatile private var workerRef: Thread? = null
+        /** Wake the main loop now (e.g. calibration started) instead of after its current pause. */
+        fun poke() { workerRef?.interrupt() }
 
         fun start(ctx: Context) {
             val i = Intent(ctx, SyncService::class.java)

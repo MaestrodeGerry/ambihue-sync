@@ -139,6 +139,28 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             JSONObject().put("ok", true)
         }
 
+        "/api/calibrate" -> {
+            val j = r.json()
+            val name = j.getString("light")
+            val wasActive = Calibration.active
+            Calibration.update(name, j.getDouble("leftCm").toFloat().coerceIn(0f, 1000f), j.getDouble("rightCm").toFloat().coerceIn(0f, 1000f))
+            if (!wasActive) { SyncService.poke(); MainActivity.bringToFront(ctx) }
+            JSONObject().put("ok", true).put("segments", Calibration.segments).put("tvVisible", MainActivity.visible)
+        }
+
+        "/api/calibrate/stop" -> {
+            val j = r.json()
+            if (j.optBoolean("save") && Calibration.light != null) {
+                val l = prefs.lights
+                l.put(Calibration.light, JSONObject().put("leftCm", Calibration.leftCm.toDouble()).put("rightCm", Calibration.rightCm.toDouble())
+                    .put("lengthCm", (Calibration.leftCm + Calibration.rightCm).toDouble()).put("fade", true))
+                prefs.lights = l
+            }
+            Calibration.stop()
+            SyncService.poke()
+            JSONObject().put("ok", true)
+        }
+
         "/api/reset" -> {
             when (r.json().optString("what")) {
                 "hue" -> { prefs.bridgeIp = null; prefs.appKey = null; prefs.clientKey = null; prefs.areaId = null; prefs.areaName = null }
@@ -184,6 +206,8 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("status", SyncService.status.get().name)
             .put("fps", SyncService.fps.get().toDouble())
             .put("error", SyncService.lastError.get())
+            .put("tvVisible", MainActivity.visible)
+            .put("calibrating", Calibration.active)
     }
 
     companion object {

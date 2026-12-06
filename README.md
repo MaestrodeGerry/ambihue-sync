@@ -13,7 +13,9 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
 - Lights are set up only in the **normal Hue app**: create an *Entertainment area* (Settings → Entertainment areas) with your lights and place them around the TV.
 - The app runs in the background on the TV. **When you switch Ambilight on** (remote or Ambilight menu), the Hue lights follow the Ambilight. **Switch Ambilight off or turn off the TV** and Hue takes over again – the previous scene / light states are restored.
 - Colours are read from the TV's local JointSPACE API (~25×/s) and streamed to the Hue bridge (DTLS, ~25 updates/s), with smoothing and scene-cut detection.
-- Light strips wider than the TV: the picture is mapped onto the TV-wide middle, the overhang carries the edge colour and fades out.
+- Light strips wider than the TV: the picture is mapped onto the TV-wide part, the overhang carries the edge colour and fades out.
+  **Strip calibration:** the TV shows coloured bands, you drag the strip's left and right end on your phone (also asymmetric)
+  and the strip shows live which band lies above each of its sections.
 - **Setup and settings happen on your phone:** the TV only shows a QR code. Scan it and a step-by-step assistant
   (served by the TV itself, no cloud) guides you through pairing the Hue Bridge, choosing the entertainment area,
   pairing the TV and fine-tuning light strips. Scan the same QR code later to change settings.
@@ -76,6 +78,7 @@ Eine Android-TV-App für Philips-Ambilight-Fernseher, die die Ambilight-Farben �
 - Die Lampen richtest du nur in der **normalen Hue-App** ein: Einstellungen → Entertainment-Bereiche → Bereich anlegen und Lampen um den TV platzieren.
 - Die App läuft im Hintergrund auf dem TV. **Schaltest du das Ambilight ein**, folgen die Hue-Lampen dem Ambilight. **Ambilight aus oder TV aus** → Hue übernimmt wieder, die vorherige Szene wird wiederhergestellt.
 - Weiche Übergänge, Szenenwechsel-Erkennung, Lightstrips breiter als der TV (Bild auf TV-Breite, Enden tragen die Randfarbe und blenden aus).
+- **Strip-Kalibrierung:** Der TV zeigt Farbbänder, am Handy ziehst du linkes und rechtes Strip-Ende (auch versetzt), der Strip zeigt live, welches Band über welchem Abschnitt liegt.
 - **Einrichtung und Einstellungen am Handy:** Der Fernseher zeigt nur einen QR-Code. Scannen, und ein Schritt-für-Schritt-Assistent
   (läuft direkt auf dem TV, keine Cloud) führt durch Hue Bridge, Entertainment-Bereich, TV-Kopplung und Lightstrip-Feinheiten.
   Später denselben QR-Code scannen, um Einstellungen zu ändern.

@@ -7,7 +7,6 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sign
 
 typealias Zone = Pair<String, Int>
 
@@ -57,19 +56,16 @@ class Mapper(
         for (name in lights.keys()) {
             val o = lights.optJSONObject(name) ?: continue
             val ids = byLight[name]?.sortedBy { pos[it]!![0] } ?: continue
-            val r = max(1f, o.optDouble("lengthCm", tvWidthCm.toDouble()).toFloat() / tvWidthCm)
+            val (uL, uR) = stripExtent(o, tvWidthCm) ?: continue
             val fade = o.optBoolean("fade", true)
             val v = o.optDouble("v", -1.15).toFloat()
             val n = ids.size
             ids.forEachIndexed { idx, id ->
-                val a0 = -r + 2 * idx * r / n
-                val a1 = -r + 2 * (idx + 1) * r / n
+                val a0 = uL + (uR - uL) * idx / n
+                val a1 = uL + (uR - uL) * (idx + 1) / n
                 samples[id] = (0 until 7).map { j ->
                     val u = a0 + (a1 - a0) * (j + 0.5f) / 7
-                    if (abs(u) > 1 && r > 1) {
-                        val f = if (fade) max(0f, 1 - (abs(u) - 1) / (r - 1)) else 1f
-                        floatArrayOf(sign(u), v, f)
-                    } else floatArrayOf(u, v, 1f)
+                    floatArrayOf(u.coerceIn(-1f, 1f), v, fadeAt(u, uL, uR, fade))
                 }
             }
         }
@@ -88,6 +84,30 @@ class Mapper(
     }
 
     val channelIds: Set<Int> get() = mapping.keys
+
+    companion object {
+        /**
+         * Physical extent of a light strip in screen units (TV picture = -1..1), from the light's settings:
+         * leftCm/rightCm = distance from the TV centre to the strip's left/right end (asymmetric strips),
+         * or lengthCm for a strip centred under the TV. null = no strip geometry set.
+         */
+        fun stripExtent(o: JSONObject, tvWidthCm: Int): Pair<Float, Float>? {
+            val half = tvWidthCm / 2f
+            if (o.has("leftCm") && o.has("rightCm"))
+                return -o.getDouble("leftCm").toFloat() / half to o.getDouble("rightCm").toFloat() / half
+            val len = o.optDouble("lengthCm", 0.0).toFloat()
+            if (len <= 0) return null
+            return -len / 2 / half to len / 2 / half
+        }
+
+        /** Strip parts beyond the picture carry the edge colour and fade out towards the strip's end. */
+        fun fadeAt(u: Float, uL: Float, uR: Float, fade: Boolean): Float {
+            if (!fade) return 1f
+            if (u < -1 && uL < -1) return max(0f, 1 - (-1 - u) / (-1 - uL))
+            if (u > 1 && uR > 1) return max(0f, 1 - (u - 1) / (uR - 1))
+            return 1f
+        }
+    }
 
     private fun topAt(cols: Map<Zone, FloatArray>, u: Float): FloatArray? {
         if (tops.isEmpty()) return null
