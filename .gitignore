@@ -1,0 +1,18 @@
+# build
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.p12
+*.jks
+*.keystore
+.idea/
+# prototype secrets / local state
+prototype/tv_credentials.json
+prototype/hue_credentials.json
+prototype/.pair_pending.json
+prototype/config.json
+prototype/.venv/
+__pycache__/
+.DS_Store

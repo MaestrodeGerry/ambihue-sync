@@ -1,0 +1,190 @@
+package io.github.doc_clemens.ambihue
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Background service: watches the TV and streams Ambilight colours to Hue
+ * while Ambilight is on (or always, depending on the mode). Hands the lights back
+ * to Hue when Ambilight / the screen goes off.
+ */
+class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListener {
+
+    private lateinit var prefs: Prefs
+    private val running = AtomicBoolean(false)
+    private val screenOn = AtomicBoolean(true)
+    private var worker: Thread? = null
+    private var web: WebConfig? = null
+    @Volatile private var configChanged = true
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            screenOn.set(i.action != Intent.ACTION_SCREEN_OFF)
+            worker?.interrupt()
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        prefs.register(this)
+        startAsForeground()
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        screenOn.set(pm.isInteractive)
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+        })
+        web = WebConfig(this, prefs).also { it.start() }
+        running.set(true)
+        worker = Thread(::loop, "ambihue-sync").also { it.start() }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        running.set(false)
+        worker?.interrupt()
+        runCatching { unregisterReceiver(screenReceiver) }
+        prefs.unregister(this)
+        web?.stop()
+        super.onDestroy()
+    }
+
+    override fun onSharedPreferenceChanged(p: SharedPreferences?, key: String?) {
+        configChanged = true
+        worker?.interrupt()
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("sync", "Sync", NotificationManager.IMPORTANCE_MIN))
+        val n = Notification.Builder(this, "sync")
+            .setContentTitle(getString(R.string.app_name))
+            .setSmallIcon(R.drawable.ic_launcher)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        else startForeground(1, n)
+    }
+
+    // ------------------------------------------------------------------ main loop
+    private fun sleep(ms: Long) = try { Thread.sleep(ms); true } catch (_: InterruptedException) { false }
+
+    private fun loop() {
+        while (running.get()) {
+            try {
+                if (!prefs.ready || prefs.mode == "off" || !screenOn.get()) { status.set(Status.IDLE); sleep(2000); continue }
+                val tv = JointSpace(prefs.tvHost, prefs.tvUser, prefs.tvPass)
+                if (prefs.mode == "ambilight" && !ambilightOn(tv)) { status.set(Status.WAITING); sleep(1500); continue }
+                streamSession(tv)
+            } catch (e: Exception) {
+                Log.w(TAG, "sync error", e)
+                status.set(Status.ERROR); lastError.set(e.message ?: e.javaClass.simpleName)
+                sleep(5000)
+            }
+        }
+    }
+
+    /** Ambilight counts as "on" if a style is selected or the TV outputs colours. */
+    private fun ambilightOn(tv: JointSpace): Boolean {
+        if (tv.ambilightOn() == true) return true
+        return tv.readLayer("processed").values.any { it[0] + it[1] + it[2] > 0.01f }
+    }
+
+    private fun streamSession(tv: JointSpace) {
+        val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
+        val area = hue.areas().firstOrNull { it.id == prefs.areaId } ?: throw IllegalStateException("entertainment area not found")
+        val names = hue.channelNames(area)
+        knownLights.set(names.values.distinct())
+        val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
+        var mapper = Mapper(topo, area.channels, names, prefs.lights, prefs.tvWidthCm)
+        configChanged = false
+        val smoother = Smoother()
+        val stream = HueStream(hue, area, prefs.clientKey!!)
+        stream.start()
+        status.set(Status.SYNCING)
+        val latest = AtomicReference<Map<Zone, FloatArray>>(emptyMap())
+        val active = AtomicBoolean(true)
+
+        // reader: newest TV colours, at most 25 reads/s (only GETs – never write to the TV)
+        val reader = Thread {
+            var lastCheck = 0L
+            while (active.get()) {
+                val t0 = System.currentTimeMillis()
+                try {
+                    var cols = tv.readLayer("processed")
+                    if (cols.values.all { it[0] + it[1] + it[2] < 0.01f } && prefs.mode == "always") cols = tv.readLayer("measured")
+                    latest.set(cols)
+                    if (prefs.mode == "ambilight" && t0 - lastCheck > 1500) {
+                        lastCheck = t0
+                        if (!ambilightOn(tv)) active.set(false)
+                    }
+                } catch (_: Exception) {
+                    try { Thread.sleep(500) } catch (_: InterruptedException) {}
+                }
+                val wait = 40 - (System.currentTimeMillis() - t0)
+                if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
+            }
+        }.apply { start() }
+
+        try {
+            var frames = 0; var tStat = System.currentTimeMillis()
+            while (running.get() && active.get() && screenOn.get() && prefs.mode != "off") {
+                val t0 = System.currentTimeMillis()
+                if (configChanged) {
+                    configChanged = false
+                    if (prefs.areaId != area.id) break
+                    mapper = Mapper(topo, area.channels, names, prefs.lights, prefs.tvWidthCm)
+                }
+                Thread.interrupted() // clear interrupts from pref changes
+                val out = smoother.step(mapper.map(latest.get()), prefs.smoothingMs, prefs.brightness, prefs.saturation)
+                stream.send(out)
+                frames++
+                if (t0 - tStat > 5000) { fps.set(frames * 1000f / (t0 - tStat)); frames = 0; tStat = t0 }
+                val wait = 40 - (System.currentTimeMillis() - t0)
+                if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
+            }
+        } finally {
+            active.set(false)
+            reader.interrupt()
+            stream.stop()
+            status.set(Status.IDLE)
+        }
+    }
+
+    enum class Status { IDLE, WAITING, SYNCING, ERROR }
+
+    companion object {
+        const val TAG = "AmbiHue"
+        val status = AtomicReference(Status.IDLE)
+        val lastError = AtomicReference("")
+        val fps = AtomicReference(0f)
+        val knownLights = AtomicReference<List<String>>(emptyList())
+
+        fun start(ctx: Context) {
+            val i = Intent(ctx, SyncService::class.java)
+            ctx.startForegroundService(i)
+        }
+    }
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        if (Prefs(c).mode != "off") runCatching { SyncService.start(c) }
+    }
+}

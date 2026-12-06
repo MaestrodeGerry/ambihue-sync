@@ -1,0 +1,244 @@
+package io.github.doc_clemens.ambihue
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import org.bouncycastle.tls.BasicTlsPSKIdentity
+import org.bouncycastle.tls.CipherSuite
+import org.bouncycastle.tls.DTLSClientProtocol
+import org.bouncycastle.tls.DTLSTransport
+import org.bouncycastle.tls.PSKTlsClient
+import org.bouncycastle.tls.ProtocolVersion
+import org.bouncycastle.tls.UDPTransport
+import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.URL
+import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+
+/** Philips Hue bridge: discovery, pairing, CLIP v2 REST. */
+class Hue(val ip: String, var appKey: String? = null) {
+
+    data class Resp(val code: Int, val body: String)
+
+    fun req(method: String, path: String, body: String? = null): Resp {
+        val c = URL("https://$ip$path").openConnection() as HttpsURLConnection
+        c.sslSocketFactory = Net.sslFactory
+        c.hostnameVerifier = Net.anyHost
+        c.connectTimeout = 4000; c.readTimeout = 4000
+        c.requestMethod = method
+        appKey?.let { c.setRequestProperty("hue-application-key", it) }
+        if (body != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+        return Resp(code, text)
+    }
+
+    fun get(res: String): JSONArray =
+        runCatching { JSONObject(req("GET", "/clip/v2/resource/$res").body).optJSONArray("data") }.getOrNull() ?: JSONArray()
+
+    fun put(res: String, body: JSONObject) = req("PUT", "/clip/v2/resource/$res", body.toString())
+
+    /** One try at pairing; returns (username, clientkey) once the link button was pressed. */
+    fun tryPair(): Pair<String, String>? {
+        val r = req("POST", "/api", JSONObject().put("devicetype", "ambihue#tv").put("generateclientkey", true).toString())
+        val ok = runCatching { JSONArray(r.body).getJSONObject(0).optJSONObject("success") }.getOrNull() ?: return null
+        return ok.getString("username") to ok.getString("clientkey")
+    }
+
+    data class Area(val id: String, val name: String, val channels: JSONArray)
+
+    fun areas(): List<Area> {
+        val a = get("entertainment_configuration")
+        return (0 until a.length()).map { a.getJSONObject(it) }.map {
+            Area(it.getString("id"), it.getJSONObject("metadata").getString("name"), it.getJSONArray("channels"))
+        }
+    }
+
+    /** channel_id -> light (device) name */
+    fun channelNames(area: Area): Map<Int, String> {
+        val ents = get("entertainment").let { a -> (0 until a.length()).associate { a.getJSONObject(it).let { e -> e.getString("id") to e } } }
+        val devs = get("device").let { a -> (0 until a.length()).associate { a.getJSONObject(it).let { d -> d.getString("id") to d } } }
+        val out = HashMap<Int, String>()
+        for (i in 0 until area.channels.length()) {
+            val ch = area.channels.getJSONObject(i)
+            val members = ch.getJSONArray("members")
+            if (members.length() == 0) continue
+            val e = ents[members.getJSONObject(0).getJSONObject("service").getString("rid")] ?: continue
+            val d = devs[e.getJSONObject("owner").getString("rid")] ?: continue
+            out[ch.getInt("channel_id")] = d.getJSONObject("metadata").getString("name")
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------ snapshot / restore
+    class Snapshot(val scenes: List<String>, val lights: Map<String, JSONObject>)
+
+    /** Light ids (CLIP v2 "light" resources) that belong to the channels of an area. */
+    fun lightIds(area: Area): Set<String> {
+        val ents = get("entertainment").let { a -> (0 until a.length()).associate { a.getJSONObject(it).let { e -> e.getString("id") to e } } }
+        val lights = get("light")
+        val byOwner = (0 until lights.length()).associate { lights.getJSONObject(it).let { l -> l.getJSONObject("owner").getString("rid") to l.getString("id") } }
+        val out = HashSet<String>()
+        for (i in 0 until area.channels.length()) {
+            val members = area.channels.getJSONObject(i).getJSONArray("members")
+            for (m in 0 until members.length()) {
+                val e = ents[members.getJSONObject(m).getJSONObject("service").getString("rid")] ?: continue
+                byOwner[e.getJSONObject("owner").getString("rid")]?.let { out.add(it) }
+            }
+        }
+        return out
+    }
+
+    /** Remember active scenes touching these lights and each light's own state. */
+    fun snapshot(area: Area): Snapshot {
+        val ids = lightIds(area)
+        val scenes = get("scene")
+        val active = ArrayList<String>()
+        for (i in 0 until scenes.length()) {
+            val s = scenes.getJSONObject(i)
+            if (s.optJSONObject("status")?.optString("active", "inactive") == "inactive") continue
+            val acts = s.optJSONArray("actions") ?: continue
+            if ((0 until acts.length()).any { acts.getJSONObject(it).getJSONObject("target").getString("rid") in ids }) active.add(s.getString("id"))
+        }
+        val states = HashMap<String, JSONObject>()
+        val lights = get("light")
+        for (i in 0 until lights.length()) {
+            val l = lights.getJSONObject(i)
+            if (l.getString("id") !in ids) continue
+            val st = JSONObject().put("on", JSONObject().put("on", l.getJSONObject("on").getBoolean("on")))
+            l.optJSONObject("dimming")?.let { st.put("dimming", JSONObject().put("brightness", it.getDouble("brightness"))) }
+            val mirek = l.optJSONObject("color_temperature")?.opt("mirek")
+            val mirekValid = l.optJSONObject("color_temperature")?.optBoolean("mirek_valid", false) == true
+            if (mirek is Number && mirekValid) st.put("color_temperature", JSONObject().put("mirek", mirek))
+            else l.optJSONObject("color")?.optJSONObject("xy")?.let { st.put("color", JSONObject().put("xy", it)) }
+            l.optJSONObject("gradient")?.optJSONArray("points")?.takeIf { it.length() > 0 }?.let { st.put("gradient", JSONObject().put("points", it)) }
+            states[l.getString("id")] = st
+        }
+        return Snapshot(active, states)
+    }
+
+    /** After streaming: recall the scenes that were active, otherwise write back each light's state. */
+    fun restore(s: Snapshot) {
+        Thread.sleep(300)
+        if (s.scenes.isNotEmpty()) {
+            for (id in s.scenes) put("scene/$id", JSONObject().put("recall", JSONObject().put("action", "active")))
+            return
+        }
+        for ((id, st) in s.lights) {
+            if (!st.getJSONObject("on").getBoolean("on")) { put("light/$id", JSONObject().put("on", JSONObject().put("on", false))); continue }
+            put("light/$id", st)
+        }
+    }
+
+    companion object {
+        /** mDNS (_hue._tcp), falling back to the Hue cloud discovery endpoint. */
+        fun discover(ctx: Context, timeoutMs: Long = 5000): String? {
+            val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val lock = wifi.createMulticastLock("ambihue").apply { setReferenceCounted(false); acquire() }
+            val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+            val latch = CountDownLatch(1)
+            var found: String? = null
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onServiceFound(s: NsdServiceInfo) {
+                    @Suppress("DEPRECATION")
+                    nsd.resolveService(s, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(si: NsdServiceInfo, e: Int) {}
+                        override fun onServiceResolved(si: NsdServiceInfo) {
+                            @Suppress("DEPRECATION")
+                            val h = si.host?.hostAddress
+                            if (h != null && found == null) { found = h; latch.countDown() }
+                        }
+                    })
+                }
+                override fun onDiscoveryStarted(t: String) {}
+                override fun onDiscoveryStopped(t: String) {}
+                override fun onServiceLost(s: NsdServiceInfo) {}
+                override fun onStartDiscoveryFailed(t: String, e: Int) { latch.countDown() }
+                override fun onStopDiscoveryFailed(t: String, e: Int) {}
+            }
+            try {
+                nsd.discoverServices("_hue._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+                latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+                runCatching { nsd.stopServiceDiscovery(listener) }
+            } finally {
+                lock.release()
+            }
+            if (found != null) return found
+            return runCatching {
+                JSONArray(URL("https://discovery.meethue.com").readText()).getJSONObject(0).getString("internalipaddress")
+            }.getOrNull()
+        }
+    }
+}
+
+/** Hue Entertainment streaming: DTLS 1.2 PSK (BouncyCastle) + HueStream v2 packets on UDP 2100. */
+class HueStream(private val hue: Hue, private val area: Hue.Area, private val clientKeyHex: String) {
+    private val areaId = area.id
+    private var snapshot: Hue.Snapshot? = null
+    private var dtls: DTLSTransport? = null
+    private var socket: DatagramSocket? = null
+    private var seq = 0
+
+    fun start() {
+        snapshot = runCatching { hue.snapshot(area) }.getOrNull()
+        val r = hue.put("entertainment_configuration/$areaId", JSONObject().put("action", "start"))
+        if (r.code != 200) throw IllegalStateException("start streaming: ${r.code} ${r.body}")
+        Thread.sleep(200)
+        val psk = clientKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val crypto = BcTlsCrypto(SecureRandom())
+        val client = object : PSKTlsClient(crypto, BasicTlsPSKIdentity(hue.appKey!!, psk)) {
+            override fun getSupportedVersions(): Array<ProtocolVersion> = ProtocolVersion.DTLSv12.only()
+            override fun getSupportedCipherSuites(): IntArray = intArrayOf(CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256)
+        }
+        val s = DatagramSocket()
+        s.connect(InetAddress.getByName(hue.ip), 2100)
+        s.soTimeout = 5000
+        socket = s
+        try {
+            dtls = DTLSClientProtocol().connect(client, UDPTransport(s, 1400))
+        } catch (e: Exception) {
+            s.close()
+            hue.put("entertainment_configuration/$areaId", JSONObject().put("action", "stop"))
+            throw e
+        }
+    }
+
+    /** channels: id -> r,g,b in 0..1 */
+    fun send(channels: Map<Int, FloatArray>) {
+        val id = areaId.toByteArray()
+        val buf = ByteArray(16 + id.size + 7 * channels.size)
+        "HueStream".toByteArray().copyInto(buf, 0)
+        buf[9] = 2; buf[10] = 0; buf[11] = (seq and 0xFF).toByte(); buf[12] = 0; buf[13] = 0; buf[14] = 0; buf[15] = 0
+        id.copyInto(buf, 16)
+        var o = 16 + id.size
+        for ((cid, c) in channels) {
+            buf[o++] = cid.toByte()
+            for (v in c) {
+                val x = (v.coerceIn(0f, 1f) * 65535).toInt()
+                buf[o++] = (x shr 8).toByte(); buf[o++] = (x and 0xFF).toByte()
+            }
+        }
+        seq++
+        dtls?.send(buf, 0, buf.size)
+    }
+
+    fun stop() {
+        runCatching { dtls?.close() }
+        runCatching { socket?.close() }
+        dtls = null; socket = null
+        runCatching { hue.put("entertainment_configuration/$areaId", JSONObject().put("action", "stop")) }
+        snapshot?.let { runCatching { hue.restore(it) } }
+        snapshot = null
+    }
+}

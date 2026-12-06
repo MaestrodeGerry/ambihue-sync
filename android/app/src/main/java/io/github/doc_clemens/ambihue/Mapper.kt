@@ -1,0 +1,161 @@
+package io.github.doc_clemens.ambihue
+
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sign
+
+typealias Zone = Pair<String, Int>
+
+/**
+ * Maps Ambilight zones (screen edges) onto Hue entertainment channels.
+ * Screen space: u = -1 left .. 1 right, v = -1 bottom .. 1 top.
+ * Hue channel positions: x = left/right, y = depth (ignored), z = height.
+ */
+class Mapper(
+    topology: JSONObject,
+    channels: JSONArray,
+    names: Map<Int, String>,
+    lights: JSONObject,
+    tvWidthCm: Int,
+    private val spread: Float = 0.3f,
+) {
+    private val zones = HashMap<Zone, FloatArray>()
+    private val mapping = HashMap<Int, List<Pair<Float, Zone>>>()
+    private val tops = ArrayList<Pair<Float, Zone>>()
+    private val hasBottom: Boolean
+
+    init {
+        val nl = topology.optInt("left"); val nt = topology.optInt("top")
+        val nr = topology.optInt("right"); val nb = topology.optInt("bottom")
+        for (i in 0 until nl) zones["left" to i] = floatArrayOf(-1f, -1f + (2 * i + 1f) / nl)
+        for (i in 0 until nt) zones["top" to i] = floatArrayOf(-1f + (2 * i + 1f) / nt, 1f)
+        for (i in 0 until nr) zones["right" to i] = floatArrayOf(1f, -1f + (2 * i + 1f) / nr)
+        for (i in 0 until nb) zones["bottom" to i] = floatArrayOf(1f - (2 * i + 1f) / nb, -1f)
+        hasBottom = nb > 0
+        if (!hasBottom) for (i in 0 until 15) zones["vbottom" to i] = floatArrayOf(-1f + (2 * i + 1f) / 15, -1f)
+        for ((k, p) in zones) if (k.first == "top") tops.add(p[0] to k)
+        tops.sortBy { it.first }
+
+        // sample points per channel: (u, v, gain)
+        val samples = HashMap<Int, List<FloatArray>>()
+        val byLight = HashMap<String, MutableList<Int>>()
+        val pos = HashMap<Int, FloatArray>()
+        for (i in 0 until channels.length()) {
+            val ch = channels.getJSONObject(i)
+            val id = ch.getInt("channel_id")
+            val p = ch.getJSONObject("position")
+            pos[id] = floatArrayOf(p.getDouble("x").toFloat(), p.getDouble("z").toFloat())
+            samples[id] = listOf(floatArrayOf(pos[id]!![0], pos[id]!![1], 1f))
+            names[id]?.let { byLight.getOrPut(it) { mutableListOf() }.add(id) }
+        }
+        // strips wider than the TV: spread the channels over the physical strip, picture on the TV-wide middle
+        for (name in lights.keys()) {
+            val o = lights.optJSONObject(name) ?: continue
+            val ids = byLight[name]?.sortedBy { pos[it]!![0] } ?: continue
+            val r = max(1f, o.optDouble("lengthCm", tvWidthCm.toDouble()).toFloat() / tvWidthCm)
+            val fade = o.optBoolean("fade", true)
+            val v = o.optDouble("v", -1.15).toFloat()
+            val n = ids.size
+            ids.forEachIndexed { idx, id ->
+                val a0 = -r + 2 * idx * r / n
+                val a1 = -r + 2 * (idx + 1) * r / n
+                samples[id] = (0 until 7).map { j ->
+                    val u = a0 + (a1 - a0) * (j + 0.5f) / 7
+                    if (abs(u) > 1 && r > 1) {
+                        val f = if (fade) max(0f, 1 - (abs(u) - 1) / (r - 1)) else 1f
+                        floatArrayOf(sign(u), v, f)
+                    } else floatArrayOf(u, v, 1f)
+                }
+            }
+        }
+        for ((id, ss) in samples) {
+            val acc = HashMap<Zone, Float>()
+            for (s in ss) {
+                val w = zones.map { (k, z) ->
+                    val d2 = (s[0] - z[0]).pow(2) + (s[1] - z[1]).pow(2)
+                    k to exp(-d2 / (2 * spread * spread))
+                }
+                val sum = w.sumOf { it.second.toDouble() }.toFloat().takeIf { it > 0 } ?: 1f
+                for ((k, x) in w) acc[k] = (acc[k] ?: 0f) + s[2] * x / sum / ss.size
+            }
+            mapping[id] = acc.filter { it.value > 0.01f }.map { it.value to it.key }
+        }
+    }
+
+    val channelIds: Set<Int> get() = mapping.keys
+
+    private fun topAt(cols: Map<Zone, FloatArray>, u: Float): FloatArray? {
+        if (tops.isEmpty()) return null
+        if (u <= tops.first().first) return cols[tops.first().second]
+        for (i in 0 until tops.size - 1) {
+            val (u0, k0) = tops[i]; val (u1, k1) = tops[i + 1]
+            if (u <= u1) {
+                val c0 = cols[k0] ?: return null; val c1 = cols[k1] ?: return null
+                val t = (u - u0) / (u1 - u0)
+                return FloatArray(3) { c0[it] * (1 - t) + c1[it] * t }
+            }
+        }
+        return cols[tops.last().second]
+    }
+
+    /** No bottom LEDs: picture columns from the top edge, blended into the lowest side zones at the corners. */
+    private fun withVirtualBottom(cols: Map<Zone, FloatArray>): Map<Zone, FloatArray> {
+        if (hasBottom) return cols
+        val l = cols["left" to 0] ?: return cols
+        val r = cols["right" to 0] ?: return cols
+        val out = HashMap(cols)
+        for ((k, z) in zones) {
+            if (k.first != "vbottom") continue
+            val u = z[0]; val t = (u + 1) / 2
+            val side = FloatArray(3) { l[it] * (1 - t) + r[it] * t }
+            val top = topAt(cols, u)
+            val e = min(1f, abs(u)).pow(4)
+            out[k] = if (top == null) side else FloatArray(3) { side[it] * e + top[it] * (1 - e) }
+        }
+        return out
+    }
+
+    fun map(cols: Map<Zone, FloatArray>): Map<Int, FloatArray> {
+        val full = withVirtualBottom(cols)
+        return mapping.mapValues { (_, ws) ->
+            val c = FloatArray(3)
+            for ((w, k) in ws) full[k]?.let { z -> for (i in 0..2) c[i] += w * z[i] }
+            c
+        }
+    }
+}
+
+/** Exponential smoothing with faster reaction on scene cuts, plus colour tuning. */
+class Smoother {
+    private val state = HashMap<Int, FloatArray>()
+    private var last = System.nanoTime()
+
+    fun step(target: Map<Int, FloatArray>, tauMs: Int, brightness: Float, saturation: Float, sceneCut: Float = 0.35f): Map<Int, FloatArray> {
+        val now = System.nanoTime()
+        val dt = (now - last) / 1e9f
+        last = now
+        val out = HashMap<Int, FloatArray>()
+        for ((id, t) in target) {
+            val p = state[id] ?: t.copyOf()
+            val jump = (0..2).maxOf { abs(t[it] - p[it]) }
+            val tau = (if (jump > sceneCut) tauMs / 4f else tauMs.toFloat()) / 1000f
+            val k = if (tau > 0) 1 - exp(-dt / tau) else 1f
+            val n = FloatArray(3) { p[it] + (t[it] - p[it]) * k }
+            state[id] = n
+            var (r, g, b) = Triple(n[0], n[1], n[2])
+            if (saturation != 1f) {
+                val y = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                r = y + (r - y) * saturation; g = y + (g - y) * saturation; b = y + (b - y) * saturation
+            }
+            out[id] = floatArrayOf((r * brightness).coerceIn(0f, 1f), (g * brightness).coerceIn(0f, 1f), (b * brightness).coerceIn(0f, 1f))
+        }
+        return out
+    }
+
+    fun reset() = state.clear()
+}
