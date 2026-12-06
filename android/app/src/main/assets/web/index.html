@@ -332,6 +332,8 @@ const screens = {
     <h1>${T("Einstellungen", "Settings")}</h1>
     <div class="card"><div class="status" id="st"><i></i><span>…</span></div><p id="sub" style="margin:8px 0 0;font-size:15px"></p></div>
 
+    <div id="align"></div>
+
     <h2>Sync</h2>
     <div class="card">
       <div class="seg" id="mode">${modes.map(([v, l]) => `<button data-v="${v}" class="${S.mode === v ? "on" : ""}">${l}</button>`).join("")}</div>
@@ -339,17 +341,15 @@ const screens = {
         "“With Ambilight”: Hue follows the TV only while Ambilight is on.")}</p>
     </div>
 
-    <h2>${T("Bild", "Look")}</h2>
+    <h2>${T("Helligkeit", "Brightness")}</h2>
     <div class="card">
-      ${slider("smoothingMs", T("Weichheit", "Smoothness"), 0, 1500, 50, S.smoothingMs, v => v + " ms")}
       ${slider("brightness", T("Helligkeit", "Brightness"), 10, 100, 5, Math.round(S.brightness * 100), v => v + " %")}
-      ${slider("saturation", T("Sättigung", "Saturation"), 50, 180, 5, Math.round(S.saturation * 100), v => v + " %")}
     </div>
 
     <h2>${T("Bereich & Lampen", "Area & lights")}</h2>
     <div class="card">
       <div class="row"><div class="grow">${T("Entertainment-Bereich", "Entertainment area")}<small>${esc(S.areaName || "–")}</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="area">${T("Ändern", "Change")}</button></div>
-      <div class="row"><div class="grow">${T("Lampen & Lightstrips", "Lights & strips")}<small>${T("Fernseher", "TV")} ${Math.round(S.tvWidthCm / 2.214)}″</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="lights">${T("Anpassen", "Adjust")}</button></div>
+      <div class="row"><div class="grow">${T("Fernseher & Lightstrips", "TV & light strips")}<small>${T("Fernseher", "TV")} ${Math.round(S.tvWidthCm / 2.214)}″</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="lights">${T("Anpassen", "Adjust")}</button></div>
     </div>
 
     <h2>${T("Hilfe", "Help")}</h2>
@@ -368,6 +368,17 @@ const screens = {
       await api("settings", { mode: b.dataset.v });
     });
     bindSliders();
+    api("strips").then(r => {
+      const el = document.getElementById("align");
+      if (!el || !(r.strips || []).length) return;
+      el.innerHTML = `<h2>${T("Lightstrip ausrichten", "Align light strip")}</h2>` + r.strips.map((x, i) => `
+        <button class="choice" data-al="${i}"><span class="grow"><b>${esc(x.name)}</b><br><small class="muted">${T("Farbbänder am TV, Strip-Enden am Handy ziehen", "Colour bands on the TV, drag the strip ends here")}</small></span><span class="muted">›</span></button>`).join("");
+      el.querySelectorAll("[data-al]").forEach(b => b.onclick = () => {
+        const x = r.strips[+b.dataset.al], sv = x.saved || {};
+        const len = (sv.leftCm !== undefined ? sv.leftCm + sv.rightCm : sv.lengthCm) || x.knownLengthCm || S.tvWidthCm;
+        calibrate(x.name, sv.leftCm ?? len / 2, sv.rightCm ?? len / 2, () => go("settings"));
+      });
+    }).catch(() => {});
     on("area", "click", () => go("area"));
     on("lights", "click", () => lightsForm(false));
     on("rehue", "click", async () => { await api("reset", { what: "hue" }); await refresh(); go("bridge"); });
