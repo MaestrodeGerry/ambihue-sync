@@ -81,6 +81,22 @@ class Hue(val ip: String, var appKey: String? = null) {
         return out
     }
 
+    /** Gradient lights in an area (light name -> CLIP light id) that accept 5 colour points via REST. */
+    fun gradientLights(area: Area): Map<String, String> {
+        val ids = lightIds(area)
+        val devs = get("device").let { a -> (0 until a.length()).associate { a.getJSONObject(it).let { d -> d.getString("id") to d.getJSONObject("metadata").getString("name") } } }
+        val lights = get("light")
+        val out = HashMap<String, String>()
+        for (i in 0 until lights.length()) {
+            val l = lights.getJSONObject(i)
+            if (l.getString("id") !in ids) continue
+            if ((l.optJSONObject("gradient")?.optInt("points_capable", 0) ?: 0) < 5) continue
+            val name = devs[l.getJSONObject("owner").getString("rid")] ?: continue
+            out[name] = l.getString("id")
+        }
+        return out
+    }
+
     /** light (device) name -> (model id, product name) for the lights of an area */
     fun lightProducts(area: Area): Map<String, Pair<String, String>> {
         val names = channelNames(area).values.toSet()

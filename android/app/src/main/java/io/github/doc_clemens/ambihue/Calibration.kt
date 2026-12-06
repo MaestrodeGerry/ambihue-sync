@@ -23,14 +23,21 @@ object Calibration {
 
     val active get() = light != null
 
-    /** "bands" = colour bands on the TV + live slider, "photo" = green screen + whole strip magenta for the camera. */
-    @Volatile var mode = "bands"
-
     fun update(name: String, left: Float, right: Float) {
         leftCm = left; rightCm = right; lastTouch = System.currentTimeMillis(); light = name
     }
 
     fun stop() { light = null }
+
+    /** Colours of the 5 gradient points (ends included) of a strip driven via REST. */
+    fun points(n: Int, tvWidthCm: Int): List<FloatArray> {
+        val (uL, uR) = Mapper.stripExtent(JSONObject().put("leftCm", leftCm.toDouble()).put("rightCm", rightCm.toDouble()), tvWidthCm) ?: (-1f to 1f)
+        return (0 until n).map { i ->
+            val u = uL + (uR - uL) * i / (n - 1)
+            val b = band(u)
+            FloatArray(3) { b[it] / 255f }
+        }
+    }
 
     fun band(u: Float): IntArray {
         val i = (((u.coerceIn(-1f, 1f) + 1) / 2) * BANDS.size).toInt().coerceIn(0, BANDS.size - 1)
@@ -41,7 +48,6 @@ object Calibration {
     fun frame(channelIds: List<Int>, stripIds: List<Int>, tvWidthCm: Int): Map<Int, FloatArray> {
         val out = HashMap<Int, FloatArray>()
         for (id in channelIds) out[id] = FloatArray(3)
-        if (mode == "photo") { for (id in stripIds) out[id] = floatArrayOf(1f, 0f, 1f); return out }
         val (uL, uR) = Mapper.stripExtent(JSONObject().put("leftCm", leftCm.toDouble()).put("rightCm", rightCm.toDouble()), tvWidthCm) ?: return out
         val n = stripIds.size
         stripIds.forEachIndexed { idx, id ->

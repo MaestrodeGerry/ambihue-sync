@@ -105,18 +105,80 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
     private fun ambilightOn(tv: JointSpace): Boolean =
         tv.ambilightOn() ?: tv.readLayer("processed").values.any { it[0] + it[1] + it[2] > 0.01f }
 
+    /**
+     * Where colours go: channels of normal lights via the entertainment stream (25/s), gradient strips via REST
+     * with 5 points (~5/s). If an area holds only gradient strips no stream is started at all.
+     */
+    private inner class Output(val hue: Hue, val area: Hue.Area) {
+        val names = hue.channelNames(area)
+        val gradients: Map<String, GradientDriver> = runCatching { hue.gradientLights(area) }.getOrDefault(emptyMap())
+            .mapValues { GradientDriver(hue, it.value) }
+        val streamIds: Set<Int> = names.filter { it.value !in gradients }.keys
+        private var stream: HueStream? = null
+        private var snapshot: Hue.Snapshot? = null
+        private val points = AtomicReference<Map<String, List<FloatArray>>>(emptyMap())
+        private val alive = AtomicBoolean(true)
+        private var restThread: Thread? = null
+
+        fun start() {
+            if (streamIds.isNotEmpty()) stream = HueStream(hue, area, prefs.clientKey!!).also { it.start() }
+            else snapshot = runCatching { hue.snapshot(area) }.getOrNull()
+            if (gradients.isNotEmpty()) restThread = Thread {
+                var sent = 0; var t = System.currentTimeMillis()
+                while (alive.get()) {
+                    val t0 = System.currentTimeMillis()
+                    for ((n, d) in gradients) points.get()[n]?.let { if (runCatching { d.send(it, (REST_INTERVAL_MS + 50).toInt()) }.getOrDefault(false)) sent++ }
+                    if (t0 - t > 5000) { restRate.set(sent * 1000f / (t0 - t) / gradients.size); sent = 0; t = t0 }
+                    val wait = REST_INTERVAL_MS - (System.currentTimeMillis() - t0)
+                    if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
+                }
+            }.apply { start() }
+        }
+
+        fun sendStream(c: Map<Int, FloatArray>) { stream?.send(c.filterKeys { it in streamIds }) }
+        fun sendPoints(p: Map<String, List<FloatArray>>) = points.set(p)
+
+        fun stop() {
+            alive.set(false); restThread?.interrupt(); runCatching { restThread?.join(1000) }
+            stream?.stop()
+            snapshot?.let { runCatching { hue.restore(it) } }
+        }
+    }
+
+    /** Virtual channels at the 5 gradient points of each REST strip, so the normal Mapper can colour them. */
+    private fun pointChannels(gradients: Set<String>, lights: org.json.JSONObject): Pair<org.json.JSONArray, Map<Int, Pair<String, Int>>> {
+        val arr = org.json.JSONArray(); val ids = HashMap<Int, Pair<String, Int>>()
+        var id = 1000
+        for (n in gradients.sorted()) {
+            val (uL, uR) = lights.optJSONObject(n)?.let { Mapper.stripExtent(it, prefs.tvWidthCm) } ?: (-1f to 1f)
+            for (i in 0 until 5) {
+                val u = uL + (uR - uL) * i / 4
+                arr.put(org.json.JSONObject().put("channel_id", id).put("position",
+                    org.json.JSONObject().put("x", u.coerceIn(-1f, 1f).toDouble()).put("y", 0.0).put("z", -1.15)))
+                ids[id++] = n to i
+            }
+        }
+        return arr to ids
+    }
+
     private fun streamSession(tv: JointSpace) {
         val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
         val area = hue.areas().firstOrNull { it.id == prefs.areaId } ?: throw IllegalStateException("entertainment area not found")
-        val names = hue.channelNames(area)
+        val out = Output(hue, area)
+        val names = out.names
         knownLights.set(names.values.distinct())
         val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
         val strips = runCatching { Strips.candidates(hue, area) }.getOrDefault(emptyList())
-        var mapper = Mapper(topo, area.channels, names, Strips.effective(prefs.lights, strips), prefs.tvWidthCm)
+        fun mappers(): Pair<Mapper, Pair<Mapper, Map<Int, Pair<String, Int>>>> {
+            val lights = Strips.effective(prefs.lights, strips)
+            val (pc, pids) = pointChannels(out.gradients.keys, lights)
+            return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm) to (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm) to pids)
+        }
+        var (mapper, pm) = mappers()
         configChanged = false
         val smoother = Smoother()
-        val stream = HueStream(hue, area, prefs.clientKey!!)
-        stream.start()
+        val pointSmoother = Smoother()
+        out.start()
         status.set(Status.SYNCING)
         val latest = AtomicReference<Map<Zone, FloatArray>>(emptyMap())
         val active = AtomicBoolean(true)
@@ -155,11 +217,17 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
                 if (configChanged) {
                     configChanged = false
                     if (prefs.areaId != area.id) break
-                    mapper = Mapper(topo, area.channels, names, Strips.effective(prefs.lights, strips), prefs.tvWidthCm)
+                    val m = mappers(); mapper = m.first; pm = m.second
                 }
                 Thread.interrupted() // clear interrupts from pref changes
-                val out = smoother.step(mapper.map(latest.get()), prefs.smoothingMs, prefs.brightness, prefs.saturation)
-                stream.send(out)
+                val cols = latest.get()
+                out.sendStream(smoother.step(mapper.map(cols), prefs.smoothingMs, prefs.brightness, prefs.saturation))
+                if (out.gradients.isNotEmpty()) {
+                    val pc = pointSmoother.step(pm.first.map(cols), prefs.smoothingMs, prefs.brightness, prefs.saturation)
+                    val byLight = HashMap<String, Array<FloatArray>>()
+                    for ((id, c) in pc) { val (n, i) = pm.second[id] ?: continue; byLight.getOrPut(n) { Array(5) { FloatArray(3) } }[i] = c }
+                    out.sendPoints(byLight.mapValues { it.value.toList() })
+                }
                 frames++
                 if (t0 - tStat > 5000) { fps.set(frames * 1000f / (t0 - tStat)); frames = 0; tStat = t0 }
                 val wait = 40 - (System.currentTimeMillis() - t0)
@@ -168,36 +236,41 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         } finally {
             active.set(false)
             reader.interrupt()
-            stream.stop()
+            out.stop()
             status.set(Status.IDLE)
         }
     }
 
-    /** Strip calibration: stream the colour band above each strip segment, live, while the phone moves the ends. */
+    /** Strip calibration: show the colour band above each part of the strip, live, while the phone moves the ends. */
     private fun calibrationSession() {
         val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
         val area = hue.areas().firstOrNull { it.id == prefs.areaId } ?: run { Calibration.stop(); throw IllegalStateException("entertainment area not found") }
-        val names = hue.channelNames(area)
+        val out = Output(hue, area)
         val xs = (0 until area.channels.length()).associate {
             val ch = area.channels.getJSONObject(it)
             ch.getInt("channel_id") to ch.getJSONObject("position").getDouble("x")
         }
-        val stream = HueStream(hue, area, prefs.clientKey!!)
-        stream.start()
+        out.start()
         status.set(Status.CALIBRATING)
         try {
             while (running.get() && Calibration.active) {
                 val t0 = System.currentTimeMillis()
                 if (t0 - Calibration.lastTouch > 180_000) { Calibration.stop(); break }
                 val name = Calibration.light ?: break
-                val strip = names.filter { it.value == name }.keys.sortedBy { xs[it] }
-                Calibration.segments = strip.size
-                stream.send(Calibration.frame(xs.keys.toList(), strip, prefs.tvWidthCm))
+                if (name in out.gradients) {
+                    Calibration.segments = 5
+                    out.sendPoints(mapOf(name to Calibration.points(5, prefs.tvWidthCm)))
+                    out.sendStream(xs.keys.associateWith { FloatArray(3) })
+                } else {
+                    val strip = out.names.filter { it.value == name }.keys.sortedBy { xs[it] }
+                    Calibration.segments = strip.size
+                    out.sendStream(Calibration.frame(xs.keys.toList(), strip, prefs.tvWidthCm))
+                }
                 val wait = 40 - (System.currentTimeMillis() - t0)
                 if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
             }
         } finally {
-            stream.stop()
+            out.stop()
             status.set(Status.IDLE)
         }
     }
@@ -209,6 +282,9 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val status = AtomicReference(Status.IDLE)
         val lastError = AtomicReference("")
         val fps = AtomicReference(0f)
+        /** REST updates per second per gradient strip */
+        val restRate = AtomicReference(0f)
+        const val REST_INTERVAL_MS = 200L
         val knownLights = AtomicReference<List<String>>(emptyList())
 
         @Volatile private var workerRef: Thread? = null

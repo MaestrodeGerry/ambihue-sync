@@ -52,7 +52,9 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
 The phone page is only reachable in your local network and every request needs the secret token contained in the QR code.
 
 ## Limitations
-- Hue streams gradient strips in a fixed number of channels set by the bridge (often 3).
+- Gradient light strips: the entertainment stream only offers 3 fixed sections, so AmbiHue Sync drives them through the
+  normal Hue API with **5 colour points** instead (~5 updates/s, the bridge blends smoothly). Per-point brightness is not
+  possible there, so strip ends beyond the TV carry the edge colour without fading.
 - The TV's JointSPACE API is only *read*; writing Ambilight colours through it is slow (~4/s) and can crash the API service.
 - TVs without bottom Ambilight LEDs: the bottom row is estimated from the picture columns at the top edge.
 

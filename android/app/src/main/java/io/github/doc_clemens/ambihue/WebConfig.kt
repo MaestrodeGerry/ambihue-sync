@@ -164,15 +164,9 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val j = r.json()
             val name = j.getString("light")
             val wasActive = Calibration.active
-            Calibration.mode = if (j.optString("mode") == "photo") "photo" else "bands"
             Calibration.update(name, j.optDouble("leftCm", 100.0).toFloat().coerceIn(0f, 1000f), j.optDouble("rightCm", 100.0).toFloat().coerceIn(0f, 1000f))
             if (!wasActive) { SyncService.poke(); MainActivity.bringToFront(ctx) }
             JSONObject().put("ok", true).put("segments", Calibration.segments).put("tvVisible", MainActivity.visible)
-        }
-
-        "/api/calibrate/photo" -> {
-            Calibration.lastTouch = System.currentTimeMillis()
-            PhotoCalibration.analyze(r.raw, prefs.tvWidthCm).json()
         }
 
         "/api/calibrate/stop" -> {
@@ -234,6 +228,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("knownLights", JSONArray(SyncService.knownLights.get()))
             .put("status", SyncService.status.get().name)
             .put("fps", SyncService.fps.get().toDouble())
+            .put("restRate", SyncService.restRate.get().toDouble())
             .put("error", SyncService.lastError.get())
             .put("tvVisible", MainActivity.visible)
             .put("calibrating", Calibration.active)

@@ -218,11 +218,6 @@ class CalibrationView(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        if (Calibration.mode == "photo") {
-            c.drawColor(Color.rgb(PhotoCalibration.SCREEN_R, PhotoCalibration.SCREEN_G, PhotoCalibration.SCREEN_B))
-            postInvalidateDelayed(300)
-            return
-        }
         val n = Calibration.BANDS.size
         for ((i, b) in Calibration.BANDS.withIndex()) {
             p.color = Color.rgb(b[0], b[1], b[2])
