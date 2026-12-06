@@ -1,6 +1,6 @@
 # AmbiHue Sync
 
-**Philips Ambilight → Philips Hue, running directly on the TV.**
+**Works with Philips Ambilight TVs and Philips Hue – runs directly on the TV.**
 An Android TV app for Philips Ambilight TVs that mirrors the Ambilight colours to Philips Hue lights
 via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" feature is missing.
 
@@ -35,7 +35,7 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
    adb connect <TV-IP>:5555
    adb install -r AmbiHueSync.apk
    ```
-5. Open **Ambilight + Hue** from the TV's app list and scan the QR code with your phone (same network).
+5. Open **AmbiHue Sync** from the TV's app list and scan the QR code with your phone (same network).
    The assistant walks you through: Hue Bridge (press its button) → entertainment area → TV pairing (PIN shown on the TV)
    → light strips → test.
 
@@ -93,7 +93,7 @@ Eine Android-TV-App für Philips-Ambilight-Fernseher, die die Ambilight-Farben �
    adb connect <TV-IP>:5555
    adb install -r AmbiHueSync.apk
    ```
-5. **Ambilight + Hue** in der App-Liste des TVs öffnen und den QR-Code mit dem Handy scannen (gleiches WLAN).
+5. **AmbiHue Sync** in der App-Liste des TVs öffnen und den QR-Code mit dem Handy scannen (gleiches WLAN).
    Der Assistent führt durch: Hue Bridge (Knopf drücken) → Entertainment-Bereich → TV koppeln (PIN vom Bildschirm) → Lightstrips → Test.
 
 ## License

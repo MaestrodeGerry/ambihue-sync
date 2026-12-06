@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>Ambilight + Hue</title>
+<title>AmbiHue Sync</title>
 <style>
 :root{
   --bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#e5e5ea;--accent:#0071e3;--accent2:#5e5ce6;
@@ -130,8 +130,8 @@ function go(name) { step = name; (screens[name] || screens.settings)(); }
 
 function noToken() {
   render(`<h1>${T("Bitte QR-Code scannen", "Please scan the QR code")}</h1>
-  <p>${T("Öffne die App „Ambilight + Hue“ auf dem Fernseher und scanne den QR-Code mit der Kamera deines Handys.",
-         "Open the “Ambilight + Hue” app on your TV and scan the QR code with your phone’s camera.")}</p>`);
+  <p>${T("Öffne die App „AmbiHue Sync“ auf dem Fernseher und scanne den QR-Code mit der Kamera deines Handys.",
+         "Open the “AmbiHue Sync” app on your TV and scan the QR code with your phone’s camera.")}</p>`);
 }
 
 /* ---------- Hue app guide (used in setup and in help) ---------- */
@@ -163,7 +163,7 @@ const faq = () => `
 const screens = {
   welcome() {
     render(`${progress("welcome")}
-    <div class="eyebrow">Ambilight + Hue</div>
+    <div class="eyebrow">AmbiHue Sync</div>
     <h1>${T("Willkommen", "Welcome")}</h1>
     <p>${T("Deine Philips Hue Lampen folgen dem Ambilight deines Fernsehers – sobald du Ambilight einschaltest. Schaltest du es aus, übernimmt wieder die Hue-App.",
            "Your Philips Hue lights follow your TV’s Ambilight – as soon as you switch Ambilight on. Switch it off and the Hue app takes over again.")}</p>
@@ -326,7 +326,7 @@ const screens = {
   settings() {
     const modes = [["ambilight", T("Mit Ambilight", "With Ambilight")], ["always", T("Immer", "Always")], ["off", T("Aus", "Off")]];
     render(`
-    <div class="eyebrow">Ambilight + Hue</div>
+    <div class="eyebrow">AmbiHue Sync</div>
     <h1>${T("Einstellungen", "Settings")}</h1>
     <div class="card"><div class="status" id="st"><i></i><span>…</span></div><p id="sub" style="margin:8px 0 0;font-size:15px"></p></div>
 
@@ -359,7 +359,7 @@ const screens = {
       <div class="row"><div class="grow">${T("Fernseher", "TV")}<small>${S.tvPaired ? T("gekoppelt", "paired") : "–"}</small></div><button class="btn ghost" style="width:auto;margin:0" id="retv">${T("Neu koppeln", "Re-pair")}</button></div>
     </div>
     <button class="btn danger" id="reset">${T("Alles zurücksetzen", "Reset everything")}</button>
-    <footer>Ambilight + Hue ${esc(S.version)}<br>${T("Inoffizielles Projekt – nicht mit Philips, TP Vision oder Signify verbunden.", "Unofficial project – not affiliated with Philips, TP Vision or Signify.")}</footer>`);
+    <footer>AmbiHue Sync ${esc(S.version)}<br>${T("Inoffizielles Projekt – nicht mit Philips, TP Vision oder Signify verbunden.", "Unofficial project – not affiliated with Philips, TP Vision or Signify.")}</footer>`);
 
     document.querySelectorAll("#mode button").forEach(b => b.onclick = async () => {
       document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
@@ -534,7 +534,7 @@ async function calibrate(name, left0, right0, back) {
     const r = await api("calibrate", { light: name, leftCm: left, rightCm: right }).catch(() => ({}));
     if (r.segments && r.segments !== segs) { segs = r.segments; draw(); }
     const h = document.getElementById("tvhint");
-    if (h) h.innerHTML = r.tvVisible === false ? `<div class="note">${T("Öffne die App „Ambilight + Hue“ am Fernseher, um das Kalibrierungsbild zu sehen.", "Open the “Ambilight + Hue” app on the TV to see the calibration image.")}</div>` : "";
+    if (h) h.innerHTML = r.tvVisible === false ? `<div class="note">${T("Öffne die App „AmbiHue Sync“ am Fernseher, um das Kalibrierungsbild zu sehen.", "Open the “AmbiHue Sync” app on the TV to see the calibration image.")}</div>` : "";
   }
   const lh = document.getElementById("lh"), rh = document.getElementById("rh");
   lh.oninput = () => { left = Math.max(-(+lh.value), 0); if (-left > right - 20) { left = -(right - 20); } lh.value = -left; draw(); send(); };
