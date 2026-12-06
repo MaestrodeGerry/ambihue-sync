@@ -100,11 +100,9 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         }
     }
 
-    /** Ambilight counts as "on" if a style is selected or the TV outputs colours. */
-    private fun ambilightOn(tv: JointSpace): Boolean {
-        if (tv.ambilightOn() == true) return true
-        return tv.readLayer("processed").values.any { it[0] + it[1] + it[2] > 0.01f }
-    }
+    /** Ambilight style from the TV menu; if the TV cannot tell, fall back to "does it output colours". */
+    private fun ambilightOn(tv: JointSpace): Boolean =
+        tv.ambilightOn() ?: tv.readLayer("processed").values.any { it[0] + it[1] + it[2] > 0.01f }
 
     private fun streamSession(tv: JointSpace) {
         val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
@@ -124,11 +122,17 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         // reader: newest TV colours, at most 25 reads/s (only GETs – never write to the TV)
         val reader = Thread {
             var lastCheck = 0L
+            var useMeasuredUntil = 0L
             while (active.get()) {
                 val t0 = System.currentTimeMillis()
                 try {
-                    var cols = tv.readLayer("processed")
-                    if (cols.values.all { it[0] + it[1] + it[2] < 0.01f } && prefs.mode == "always") cols = tv.readLayer("measured")
+                    // "processed" (colours after Ambilight styling) is all-zero on some models even when the
+                    // LEDs are lit; then use "measured" (picture edge colours), re-checking processed every 3 s.
+                    var cols = if (t0 < useMeasuredUntil) emptyMap() else tv.readLayer("processed")
+                    if (cols.values.all { it[0] + it[1] + it[2] < 0.01f }) {
+                        if (t0 >= useMeasuredUntil) useMeasuredUntil = t0 + 3000
+                        cols = tv.readLayer("measured")
+                    }
                     latest.set(cols)
                     if (prefs.mode == "ambilight" && t0 - lastCheck > 1500) {
                         lastCheck = t0

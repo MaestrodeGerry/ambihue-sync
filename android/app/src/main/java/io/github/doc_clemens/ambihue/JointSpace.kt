@@ -111,7 +111,7 @@ class JointSpace(var host: String, var user: String? = null, var pass: String? =
     }
 
     // ------------------------------------------------------------------ ambilight
-    /** {"left":[rgb..], "top":[..], "right":[..]} as float 0..1 triples */
+    /** Colours per (side, index) as r,g,b floats 0..1. */
     fun readLayer(endpoint: String): Map<Pair<String, Int>, FloatArray> {
         val j = get("ambilight/$endpoint").json()?.optJSONObject("layer1") ?: return emptyMap()
         val out = HashMap<Pair<String, Int>, FloatArray>()
@@ -128,9 +128,36 @@ class JointSpace(var host: String, var user: String? = null, var pass: String? =
     fun topology(): JSONObject? = get("ambilight/topology").json()
 
     /** Is Ambilight switched on at the TV? (ambilight/power is unreliable on Android TVs; the style is not.) */
+    /** (style node, "off" child) from the TV's settings menu; node ids differ per model, so look them up by name. */
+    @Volatile private var styleNodes: Pair<Long, Long>? = null
+
+    private fun findStyleNodes(): Pair<Long, Long>? {
+        styleNodes?.let { return it }
+        val root = get("menuitems/settings/structure").json()?.optJSONObject("node") ?: return null
+        fun find(n: JSONObject, ctx: String): JSONObject? {
+            if (n.optString("context") == ctx) return n
+            val kids = n.optJSONObject("data")?.optJSONArray("nodes") ?: return null
+            for (i in 0 until kids.length()) find(kids.getJSONObject(i), ctx)?.let { return it }
+            return null
+        }
+        val style = find(root, "ambilight_style") ?: return null
+        val off = find(style, "ambilight_off") ?: return null
+        return (style.getLong("node_id") to off.getLong("node_id")).also { styleNodes = it }
+    }
+
+    /**
+     * true/false if the TV says whether Ambilight is on, null if unknown.
+     * Primary source: the active child of the "Ambilight style" menu node (reliable on Google TV models,
+     * where ambilight/currentconfiguration and ambilight/power stay "OFF").
+     */
     fun ambilightOn(): Boolean? {
-        val r = get("ambilight/currentconfiguration")
-        val style = r.json()?.optString("styleName") ?: return null
+        findStyleNodes()?.let { (style, off) ->
+            val body = JSONObject().put("nodes", org.json.JSONArray().put(JSONObject().put("nodeid", style)))
+            val active = post("menuitems/settings/current", body).json()?.optJSONArray("values")
+                ?.optJSONObject(0)?.optJSONObject("value")?.optJSONObject("data")?.optLong("activenode_id", -1L) ?: -1L
+            if (active > 0) return active != off
+        }
+        val style = get("ambilight/currentconfiguration").json()?.optString("styleName") ?: return null
         return !style.equals("OFF", true)
     }
 
