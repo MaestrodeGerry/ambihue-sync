@@ -216,17 +216,23 @@ class HueStream(private val hue: Hue, private val area: Hue.Area, private val cl
             override fun getSupportedVersions(): Array<ProtocolVersion> = ProtocolVersion.DTLSv12.only()
             override fun getSupportedCipherSuites(): IntArray = intArrayOf(CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256)
         }
-        val s = DatagramSocket()
-        s.connect(InetAddress.getByName(hue.ip), 2100)
-        s.soTimeout = 5000
-        socket = s
-        try {
-            dtls = DTLSClientProtocol().connect(client, UDPTransport(s, 1400))
-        } catch (e: Exception) {
-            s.close()
-            hue.put("entertainment_configuration/$areaId", JSONObject().put("action", "stop"))
-            throw e
+        // the bridge opens its DTLS port a moment after "start" – retry the handshake a few times
+        var last: Exception? = null
+        for (attempt in 0 until 4) {
+            val s = DatagramSocket()
+            s.connect(InetAddress.getByName(hue.ip), 2100)
+            s.soTimeout = 5000
+            try {
+                dtls = DTLSClientProtocol().connect(client, UDPTransport(s, 1400))
+                socket = s
+                return
+            } catch (e: Exception) {
+                s.close(); last = e
+                Thread.sleep(500L * (attempt + 1))
+            }
         }
+        hue.put("entertainment_configuration/$areaId", JSONObject().put("action", "stop"))
+        throw last ?: IllegalStateException("DTLS handshake failed")
     }
 
     /** channels: id -> r,g,b in 0..1 */
