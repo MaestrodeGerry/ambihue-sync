@@ -119,16 +119,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             JSONObject().put("ok", true)
         }
 
-        "/api/tv/request" -> {
-            var err: Throwable? = null
-            for (h in listOfNotNull("127.0.0.1", localIp())) {
-                val js = JointSpace(h)
-                val p = runCatching { js.pairRequest() }.onFailure { err = it }.getOrNull() ?: continue
-                tvPending = js to p
-                return JSONObject().put("ok", true)
-            }
-            throw IllegalStateException("TV API not reachable: ${err?.message}")
-        }
+        "/api/tv/request" -> tvRequest()
 
         "/api/tv/grant" -> {
             val (js, p) = tvPending ?: throw IllegalStateException("no pairing in progress")
@@ -159,6 +150,17 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
         }
 
         else -> throw IllegalArgumentException("unknown ${r.path}")
+    }
+
+    private fun tvRequest(): JSONObject {
+        var err: Throwable? = null
+        for (h in listOfNotNull("127.0.0.1", localIp())) {
+            val js = JointSpace(h)
+            val p = runCatching { js.pairRequest() }.onFailure { err = it }.getOrNull() ?: continue
+            tvPending = js to p
+            return JSONObject().put("ok", true)
+        }
+        throw IllegalStateException("TV API not reachable: ${err?.message}")
     }
 
     private fun state(): JSONObject {
