@@ -20,6 +20,8 @@ object Calibration {
     @Volatile var lastTouch = 0L
     /** Number of Hue channels of the light being calibrated (for the phone preview). */
     @Volatile var segments = 0
+    /** Strip mounted the other way round (gradient point 0 / first segment on the right). */
+    @Volatile var reverse = false
 
     val active get() = light != null
 
@@ -36,7 +38,7 @@ object Calibration {
             val u = uL + (uR - uL) * i / (n - 1)
             val b = band(u)
             FloatArray(3) { b[it] / 255f }
-        }
+        }.let { if (reverse) it.reversed() else it }
     }
 
     fun band(u: Float): IntArray {
@@ -50,7 +52,7 @@ object Calibration {
         for (id in channelIds) out[id] = FloatArray(3)
         val (uL, uR) = Mapper.stripExtent(JSONObject().put("leftCm", leftCm.toDouble()).put("rightCm", rightCm.toDouble()), tvWidthCm) ?: return out
         val n = stripIds.size
-        stripIds.forEachIndexed { idx, id ->
+        (if (reverse) stripIds.reversed() else stripIds).forEachIndexed { idx, id ->
             val u = uL + (uR - uL) * (idx + 0.5f) / n
             val f = Mapper.fadeAt(u, uL, uR, true).coerceAtLeast(0.15f)
             val b = band(u)

@@ -126,6 +126,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val hue = hue()
             val a = hue.areas().firstOrNull { it.id == prefs.areaId } ?: throw IllegalStateException("no area")
             val strips = Strips.candidates(hue, a)
+            Strips.fixStaleLengths(prefs, strips)
             JSONObject().put("ok", true).put("strips", Strips.toJson(strips, prefs.lights))
                 .put("tv", JSONObject().put("model", TvInfo.model ?: JSONObject.NULL).put("inch", TvInfo.diagonalInch ?: JSONObject.NULL)
                     .put("widthCm", prefs.tvWidthCm).put("auto", prefs.tvWidthAuto))
@@ -164,6 +165,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val j = r.json()
             val name = j.getString("light")
             val wasActive = Calibration.active
+            if (j.has("reverse")) Calibration.reverse = j.getBoolean("reverse")
             Calibration.update(name, j.optDouble("leftCm", 100.0).toFloat().coerceIn(0f, 1000f), j.optDouble("rightCm", 100.0).toFloat().coerceIn(0f, 1000f))
             if (!wasActive) { SyncService.poke(); MainActivity.bringToFront(ctx) }
             JSONObject().put("ok", true).put("segments", Calibration.segments).put("tvVisible", MainActivity.visible)
@@ -175,7 +177,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
                 val l = prefs.lights
                 val o = l.optJSONObject(Calibration.light) ?: JSONObject()
                 l.put(Calibration.light, o.put("leftCm", Calibration.leftCm.toDouble()).put("rightCm", Calibration.rightCm.toDouble())
-                    .put("lengthCm", (Calibration.leftCm + Calibration.rightCm).toDouble()).put("fade", true))
+                    .put("lengthCm", (Calibration.leftCm + Calibration.rightCm).toDouble()).put("fade", true).put("reverse", Calibration.reverse))
                 prefs.lights = l
             }
             Calibration.stop()

@@ -175,6 +175,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
         val strips = runCatching { Strips.candidates(hue, area) }.getOrDefault(emptyList())
         fun mappers(): Pair<Mapper, Pair<Mapper, Map<Int, Pair<String, Int>>>> {
+            Strips.fixStaleLengths(prefs, strips)
             val lights = Strips.effective(prefs.lights, strips)
             val (pc, pids) = pointChannels(out.gradients.keys, lights)
             return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm) to (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm) to pids)
@@ -231,7 +232,8 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
                     val pc = pointSmoother.step(pm.first.map(cols), prefs.smoothingMs, prefs.brightness, prefs.saturation)
                     val byLight = HashMap<String, Array<FloatArray>>()
                     for ((id, c) in pc) { val (n, i) = pm.second[id] ?: continue; byLight.getOrPut(n) { Array(5) { FloatArray(3) } }[i] = c }
-                    out.sendPoints(byLight.mapValues { it.value.toList() })
+                    val rev = prefs.lights
+                    out.sendPoints(byLight.mapValues { (n, v) -> if (rev.optJSONObject(n)?.optBoolean("reverse") == true) v.reversed() else v.toList() })
                 }
                 frames++
                 if (t0 - tStat > 5000) { fps.set(frames * 1000f / (t0 - tStat)); frames = 0; tStat = t0 }

@@ -55,7 +55,7 @@ class Mapper(
         // strips wider than the TV: spread the channels over the physical strip, picture on the TV-wide middle
         for (name in lights.keys()) {
             val o = lights.optJSONObject(name) ?: continue
-            val ids = byLight[name]?.sortedBy { pos[it]!![0] } ?: continue
+            val ids = byLight[name]?.sortedBy { pos[it]!![0] }?.let { if (o.optBoolean("reverse")) it.reversed() else it } ?: continue
             val (uL, uR) = stripExtent(o, tvWidthCm) ?: continue
             val fade = o.optBoolean("fade", true)
             val v = o.optDouble("v", -1.15).toFloat()

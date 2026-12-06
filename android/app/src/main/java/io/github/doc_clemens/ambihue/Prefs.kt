@@ -33,6 +33,9 @@ class Prefs(ctx: Context) {
         get() = runCatching { JSONObject(p.getString("lights", "{}")!!) }.getOrDefault(JSONObject())
         set(v) = p.edit().putString("lights", v.toString()).apply()
 
+    /** One-time repair of strip lengths saved as "TV width" by versions before 0.6.2. */
+    var lengthFixDone: Boolean get() = p.getBoolean("length_fix_062", false); set(v) = p.edit().putBoolean("length_fix_062", v).apply()
+
     /** Secret in the QR code; the phone page needs it for every API call. */
     val webToken: String
         get() = p.getString("web_token", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(20)
