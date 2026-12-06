@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -19,8 +18,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.view.ViewOutlineProvider
-import android.view.WindowManager
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -49,7 +46,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = Prefs(this)
         SyncService.start(this)
 
@@ -77,9 +73,6 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(22), dp(22), dp(22))
             background = GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(Color.WHITE) }
             elevation = dp(18).toFloat()
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(32).toFloat())
-            }
             addView(qr, FrameLayout.LayoutParams(dp(260), dp(260)))
         }
 
