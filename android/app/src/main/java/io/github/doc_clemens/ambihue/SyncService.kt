@@ -109,8 +109,8 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
      * with 5 points (~5/s). If an area holds only gradient strips no stream is started at all.
      */
     /** Gradient strips set to 5 points (default) go via REST; strips set to 3 stay in the fast stream. */
-    private fun restLights(capable: Map<String, String>) =
-        capable.filterKeys { prefs.lights.optJSONObject(it)?.optInt("points", 5) != 3 }
+    /** Gradient strips are always driven with 5 colour points via the normal Hue API. */
+    private fun restLights(capable: Map<String, String>) = capable
 
     private inner class Output(val hue: Hue, val area: Hue.Area) {
         val names = hue.channelNames(area)
