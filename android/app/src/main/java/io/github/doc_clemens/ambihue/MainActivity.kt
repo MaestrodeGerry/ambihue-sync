@@ -41,7 +41,6 @@ class MainActivity : Activity() {
     private lateinit var url: TextView
     private lateinit var qr: ImageView
     private var shownUrl: String? = null
-    private lateinit var calib: View
     private val ui = Handler(Looper.getMainLooper())
     private val t = Net::t
 
@@ -89,13 +88,11 @@ class MainActivity : Activity() {
             addView(shadowed, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16) })
         }
 
-        calib = CalibrationView(this).apply { visibility = View.GONE }
         setContentView(FrameLayout(this).apply {
             addView(GradientView(this@MainActivity), FrameLayout.LayoutParams(-1, -1))
             addView(row, FrameLayout.LayoutParams(-1, -1))
-            addView(calib, FrameLayout.LayoutParams(-1, -1))
         })
-        ui.post(object : Runnable { override fun run() { refresh(); ui.postDelayed(this, if (Calibration.active) 300 else 1000) } })
+        ui.post(object : Runnable { override fun run() { refresh(); ui.postDelayed(this, 1000) } })
     }
 
     private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
@@ -107,7 +104,6 @@ class MainActivity : Activity() {
     override fun onPause() { visible = false; super.onPause() }
 
     private fun refresh() {
-        calib.visibility = if (Calibration.active) View.VISIBLE else View.GONE
         val u = WebConfig.setupUrl(this, prefs)
         if (u != shownUrl) {
             shownUrl = u
@@ -144,15 +140,6 @@ class MainActivity : Activity() {
 
     companion object {
         @Volatile var visible = false
-
-        /** Show the TV screen (calibration image) – works when Android allows it, otherwise the phone asks the user to open the app. */
-        fun bringToFront(ctx: Context) {
-            if (visible) return
-            runCatching {
-                ctx.startActivity(android.content.Intent(ctx, MainActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-            }
-        }
 
         /** QR code with round dots and rounded finder patterns. */
         fun qrBitmap(text: String, size: Int): Bitmap {
@@ -205,32 +192,6 @@ class GradientView(ctx: Context) : View(ctx) {
     private fun blob(c: Canvas, x: Float, y: Float, r: Float, color: Int) {
         glow.shader = RadialGradient(x, y, r, color, Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.drawCircle(x, y, r, glow)
-    }
-}
-
-/** Full-screen calibration image: vertical colour bands with marked picture edges. */
-class CalibrationView(ctx: Context) : View(ctx) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        setShadowLayer(8f, 0f, 2f, Color.argb(160, 0, 0, 0))
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        val n = Calibration.BANDS.size
-        for ((i, b) in Calibration.BANDS.withIndex()) {
-            p.color = Color.rgb(b[0], b[1], b[2])
-            c.drawRect(w * i / n, 0f, w * (i + 1) / n, h, p)
-            label.textSize = h * 0.09f
-            c.drawText("${i + 1}", w * (i + .5f) / n, h * 0.55f, label)
-        }
-        p.color = Color.WHITE
-        val e = w * 0.006f
-        c.drawRect(0f, 0f, e, h, p); c.drawRect(w - e, 0f, w, h, p)
-        label.textSize = h * 0.035f
-        c.drawText(Net.t("Kalibrierung – Einstellung am Handy", "Calibration – adjust on your phone"), w / 2, h * 0.92f, label)
-        postInvalidateDelayed(300)
     }
 }
 

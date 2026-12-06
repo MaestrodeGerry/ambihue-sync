@@ -22,14 +22,6 @@ class Mapper(
     lights: JSONObject,
     tvWidthCm: Int,
     private val spread: Float = 0.3f,
-    /**
-     * Where light strips under the TV take their colours from (TVs without bottom LEDs):
-     * "edges" = part under the TV copies the top-edge column above it, overhang takes the lowest side zone;
-     * "mix" = all zones interpolated; "bottom" = gradient between the lowest side zones; "top" = top-edge columns.
-     */
-    private val bottomSource: String = "edges",
-    /** Channels that are points along an under-TV strip, with their real position (x may lie beyond -1..1). */
-    stripPoints: Set<Int> = emptySet(),
 ) {
     private val zones = HashMap<Zone, FloatArray>()
     private val mapping = HashMap<Int, List<Pair<Float, Zone>>>()
@@ -60,7 +52,6 @@ class Mapper(
             samples[id] = listOf(floatArrayOf(pos[id]!![0], pos[id]!![1], 1f))
             names[id]?.let { byLight.getOrPut(it) { mutableListOf() }.add(id) }
         }
-        val stripIds = HashSet(stripPoints)
         // strips wider than the TV: spread the channels over the physical strip, picture on the TV-wide middle
         for (name in lights.keys()) {
             val o = lights.optJSONObject(name) ?: continue
@@ -74,27 +65,13 @@ class Mapper(
                 val a1 = uL + (uR - uL) * (idx + 1) / n
                 samples[id] = (0 until 7).map { j ->
                     val u = a0 + (a1 - a0) * (j + 0.5f) / 7
-                    floatArrayOf(u, v, fadeAt(u, uL, uR, fade))
+                    floatArrayOf(u.coerceIn(-1f, 1f), v, fadeAt(u, uL, uR, fade))
                 }
-                stripIds.add(id)
             }
         }
-        val edges = bottomSource == "edges" && !hasBottom && tops.isNotEmpty() && ("left" to 0) in zones && ("right" to 0) in zones
-        val fadeU = EDGE_FADE_CM / (tvWidthCm / 2f)
         for ((id, ss) in samples) {
             val acc = HashMap<Zone, Float>()
-            val strip = id in stripIds
-            for (s0 in ss) {
-                if (strip && edges) {
-                    // under the TV: the top-edge column above; beyond the TV: the lowest side zone; short crossfade at the edge
-                    val u = s0[0]; val g = s0[2] / ss.size
-                    val e = (((abs(u) - (1 - fadeU / 2)) / fadeU).coerceIn(0f, 1f)).let { it * it * (3 - 2 * it) }
-                    val side: Zone = if (u < 0) "left" to 0 else "right" to 0
-                    if (e > 0) acc[side] = (acc[side] ?: 0f) + g * e
-                    if (e < 1) for ((k, w) in topWeights(u.coerceIn(-1f, 1f))) acc[k] = (acc[k] ?: 0f) + g * (1 - e) * w
-                    continue
-                }
-                val s = if (strip) floatArrayOf(s0[0].coerceIn(-1f, 1f), s0[1], s0[2]) else s0
+            for (s in ss) {
                 val w = zones.map { (k, z) ->
                     val d2 = (s[0] - z[0]).pow(2) + (s[1] - z[1]).pow(2)
                     k to exp(-d2 / (2 * spread * spread))
@@ -109,9 +86,6 @@ class Mapper(
     val channelIds: Set<Int> get() = mapping.keys
 
     companion object {
-        /** Width of the crossfade between top-edge colour and side colour at the TV's left/right edge. */
-        const val EDGE_FADE_CM = 8f
-
         /**
          * Physical extent of a light strip in screen units (TV picture = -1..1), from the light's settings:
          * leftCm/rightCm = distance from the TV centre to the strip's left/right end (asymmetric strips),
@@ -136,16 +110,6 @@ class Mapper(
         }
     }
 
-    /** Linear interpolation between the two top zones around u. */
-    private fun topWeights(u: Float): List<Pair<Zone, Float>> {
-        if (u <= tops.first().first) return listOf(tops.first().second to 1f)
-        for (i in 0 until tops.size - 1) {
-            val (u0, k0) = tops[i]; val (u1, k1) = tops[i + 1]
-            if (u <= u1) { val t = (u - u0) / (u1 - u0); return listOf(k0 to 1 - t, k1 to t) }
-        }
-        return listOf(tops.last().second to 1f)
-    }
-
     private fun topAt(cols: Map<Zone, FloatArray>, u: Float): FloatArray? {
         if (tops.isEmpty()) return null
         if (u <= tops.first().first) return cols[tops.first().second]
@@ -161,9 +125,8 @@ class Mapper(
     }
 
     /**
-     * No bottom LEDs: synthesise the bottom edge. "bottom": soft gradient between the lowest side zones
-     * (the next zone up weighted in a little); "top": picture columns from the top edge; "mix" (default): 2-D
-     * interpolation of all zones – each top column corrected by the top-to-bottom change seen at the sides.
+     * No bottom LEDs: estimate the bottom edge from all zones – each top-edge column corrected by the
+     * top-to-bottom change seen at the sides (lowest side zones weighted with the next one up a little).
      */
     private fun withVirtualBottom(cols: Map<Zone, FloatArray>): Map<Zone, FloatArray> {
         if (hasBottom) return cols
@@ -180,16 +143,12 @@ class Mapper(
             val u = z[0]; val t = (u + 1) / 2
             val side = FloatArray(3) { l[it] * (1 - t) + r[it] * t }
             val top = topAt(cols, u)
-            out[k] = when {
-                top == null || bottomSource == "bottom" -> side
-                bottomSource == "top" -> top
-                else -> {
-                    // Coons patch: the top-edge column above, shifted by how the colour changes from top to bottom
-                    // at the two sides (lowest side zones vs. top corners), blended linearly across the picture.
-                    // Every column keeps its own colour, the corners match the lowest side LEDs exactly.
-                    val tl = cols[tops.first().second]!!; val tr = cols[tops.last().second]!!
-                    FloatArray(3) { (top[it] + (l[it] - tl[it]) * (1 - t) + (r[it] - tr[it]) * t).coerceIn(0f, 1f) }
-                }
+            out[k] = if (top == null) side else {
+                // Coons patch: the top-edge column above, shifted by how the colour changes from top to bottom
+                // at the two sides (lowest side zones vs. top corners), blended linearly across the picture.
+                // Every column keeps its own colour, the corners match the lowest side LEDs.
+                val tl = cols[tops.first().second]!!; val tr = cols[tops.last().second]!!
+                FloatArray(3) { (top[it] + (l[it] - tl[it]) * (1 - t) + (r[it] - tr[it]) * t).coerceIn(0f, 1f) }
             }
         }
         return out

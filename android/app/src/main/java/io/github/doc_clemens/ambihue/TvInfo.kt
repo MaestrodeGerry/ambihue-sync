@@ -46,29 +46,11 @@ object Strips {
         for (s in strips) {
             val known = knownLength(s.model) ?: continue
             val o = out.optJSONObject(s.name) ?: JSONObject().also { out.put(s.name, it) }
-            // ends not aligned yet: the product's real length, centred under the TV
-            if (!(o.has("leftCm") && o.has("rightCm"))) o.put("lengthCm", known).put("fade", true)
+            // real length from the Hue product, centred under the TV
+            o.remove("leftCm"); o.remove("rightCm")
+            o.put("lengthCm", known).put("fade", true)
         }
         return out
-    }
-
-    /**
-     * Versions before 0.6.2 could store a strip's length as the TV width (122 cm for a 2 m strip).
-     * Once, replace values that do not match the product's real length with that length, centred.
-     */
-    fun fixStaleLengths(prefs: Prefs, strips: List<Info>) {
-        if (prefs.lengthFixDone || strips.isEmpty()) return
-        val l = prefs.lights; val w = prefs.tvWidthCm; var changed = false
-        for (s in strips) {
-            val known = knownLength(s.model) ?: continue
-            val o = l.optJSONObject(s.name) ?: continue
-            val total = if (o.has("leftCm") && o.has("rightCm")) o.getDouble("leftCm") + o.getDouble("rightCm") else o.optDouble("lengthCm", 0.0)
-            if (total > 0 && kotlin.math.abs(total - known) > 3) {
-                o.remove("lengthCm"); o.put("leftCm", known / 2.0).put("rightCm", known / 2.0).put("fade", true); changed = true
-            }
-        }
-        if (changed) prefs.lights = l
-        prefs.lengthFixDone = true
     }
 
     fun toJson(strips: List<Info>, user: JSONObject) = JSONArray().apply {

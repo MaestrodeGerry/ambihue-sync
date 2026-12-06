@@ -126,7 +126,6 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val hue = hue()
             val a = hue.areas().firstOrNull { it.id == prefs.areaId } ?: throw IllegalStateException("no area")
             val strips = Strips.candidates(hue, a)
-            Strips.fixStaleLengths(prefs, strips)
             JSONObject().put("ok", true).put("strips", Strips.toJson(strips, prefs.lights))
                 .put("tv", JSONObject().put("model", TvInfo.model ?: JSONObject.NULL).put("inch", TvInfo.diagonalInch ?: JSONObject.NULL)
                     .put("widthCm", prefs.tvWidthCm).put("auto", prefs.tvWidthAuto))
@@ -156,33 +155,8 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             if (j.has("smoothingMs")) prefs.smoothingMs = j.getInt("smoothingMs").coerceIn(0, 3000)
             if (j.has("brightness")) prefs.brightness = j.getDouble("brightness").toFloat().coerceIn(0.05f, 1f)
             if (j.has("saturation")) prefs.saturation = j.getDouble("saturation").toFloat().coerceIn(0f, 2f)
-            if (j.has("colorSource")) j.getString("colorSource").let { if (it in setOf("edges", "bottom", "top", "mix")) prefs.colorSource = it }
             if (j.has("tvWidthCm")) prefs.tvWidthCm = j.getInt("tvWidthCm").let { if (it <= 0) 0 else it.coerceIn(30, 400) }
             j.optJSONObject("lights")?.let { prefs.lights = it }
-            JSONObject().put("ok", true)
-        }
-
-        "/api/calibrate" -> {
-            val j = r.json()
-            val name = j.getString("light")
-            val wasActive = Calibration.active
-            if (j.has("reverse")) Calibration.reverse = j.getBoolean("reverse")
-            Calibration.update(name, j.optDouble("leftCm", 100.0).toFloat().coerceIn(0f, 1000f), j.optDouble("rightCm", 100.0).toFloat().coerceIn(0f, 1000f))
-            if (!wasActive) { SyncService.poke(); MainActivity.bringToFront(ctx) }
-            JSONObject().put("ok", true).put("segments", Calibration.segments).put("tvVisible", MainActivity.visible)
-        }
-
-        "/api/calibrate/stop" -> {
-            val j = r.json()
-            if (j.optBoolean("save") && Calibration.light != null) {
-                val l = prefs.lights
-                val o = l.optJSONObject(Calibration.light) ?: JSONObject()
-                l.put(Calibration.light, o.put("leftCm", Calibration.leftCm.toDouble()).put("rightCm", Calibration.rightCm.toDouble())
-                    .put("lengthCm", (Calibration.leftCm + Calibration.rightCm).toDouble()).put("fade", true).put("reverse", Calibration.reverse))
-                prefs.lights = l
-            }
-            Calibration.stop()
-            SyncService.poke()
             JSONObject().put("ok", true)
         }
 
@@ -226,8 +200,6 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("brightness", prefs.brightness.toDouble())
             .put("saturation", prefs.saturation.toDouble())
             .put("tvWidthCm", prefs.tvWidthCm)
-            .put("colorSource", prefs.colorSource)
-            .put("tvHasBottom", SyncService.tvHasBottom ?: JSONObject.NULL)
             .put("tvWidthAuto", prefs.tvWidthAuto)
             .put("tvModel", TvInfo.model ?: JSONObject.NULL)
             .put("lights", prefs.lights)
@@ -236,8 +208,6 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("fps", SyncService.fps.get().toDouble())
             .put("restRate", SyncService.restRate.get().toDouble())
             .put("error", SyncService.lastError.get())
-            .put("tvVisible", MainActivity.visible)
-            .put("calibrating", Calibration.active)
     }
 
     companion object {

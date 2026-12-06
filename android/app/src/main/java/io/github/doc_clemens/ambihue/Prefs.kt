@@ -21,8 +21,6 @@ class Prefs(ctx: Context) {
     var mode: String get() = p.getString("mode", "ambilight")!!; set(v) = p.edit().putString("mode", v).apply()
     var smoothingMs: Int get() = p.getInt("smoothing_ms", 300); set(v) = p.edit().putInt("smoothing_ms", v).apply()
     var brightness: Float get() = p.getFloat("brightness", 1f); set(v) = p.edit().putFloat("brightness", v).apply()
-    /** Where the strip under the TV takes its colours from on TVs without bottom LEDs: edges | mix | bottom | top */
-    var colorSource: String get() = p.getString("color_source", "edges")!!; set(v) = p.edit().putString("color_source", v).apply()
     var saturation: Float get() = p.getFloat("saturation", 1f); set(v) = p.edit().putFloat("saturation", v).apply()
     /** Picture width: set by the user, else derived from the TV's model number (e.g. 55" -> 122 cm). 0 resets to automatic. */
     var tvWidthCm: Int
@@ -34,9 +32,6 @@ class Prefs(ctx: Context) {
     var lights: JSONObject
         get() = runCatching { JSONObject(p.getString("lights", "{}")!!) }.getOrDefault(JSONObject())
         set(v) = p.edit().putString("lights", v.toString()).apply()
-
-    /** One-time repair of strip lengths saved as "TV width" by versions before 0.6.2. */
-    var lengthFixDone: Boolean get() = p.getBoolean("length_fix_062", false); set(v) = p.edit().putBoolean("length_fix_062", v).apply()
 
     /** Secret in the QR code; the phone page needs it for every API call. */
     val webToken: String

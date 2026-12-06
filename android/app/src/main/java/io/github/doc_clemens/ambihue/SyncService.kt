@@ -88,7 +88,6 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
     private fun loop() {
         while (running.get()) {
             try {
-                if (Calibration.active && prefs.huePaired && prefs.areaId != null) { calibrationSession(); continue }
                 if (!prefs.ready || prefs.mode == "off" || !screenOn.get()) { status.set(Status.IDLE); sleep(2000); continue }
                 val tv = JointSpace(prefs.tvHost, prefs.tvUser, prefs.tvPass)
                 if (prefs.mode == "ambilight" && !ambilightOn(tv)) { status.set(Status.WAITING); sleep(1500); continue }
@@ -159,7 +158,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
             for (i in 0 until 5) {
                 val u = uL + (uR - uL) * i / 4
                 arr.put(org.json.JSONObject().put("channel_id", id).put("position",
-                    org.json.JSONObject().put("x", u.toDouble()).put("y", 0.0).put("z", -1.15)))
+                    org.json.JSONObject().put("x", u.coerceIn(-1f, 1f).toDouble()).put("y", 0.0).put("z", -1.15)))
                 ids[id++] = n to i
             }
         }
@@ -173,15 +172,12 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val names = out.names
         knownLights.set(names.values.distinct())
         val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
-        tvHasBottom = topo.optInt("bottom") > 0
         val strips = runCatching { Strips.candidates(hue, area) }.getOrDefault(emptyList())
         fun mappers(): Pair<Mapper, Pair<Mapper, Map<Int, Pair<String, Int>>>> {
-            Strips.fixStaleLengths(prefs, strips)
             val lights = Strips.effective(prefs.lights, strips)
             val (pc, pids) = pointChannels(out.gradients.keys, lights)
-            val src = prefs.colorSource
-            return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm, bottomSource = src) to
-                (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm, bottomSource = src, stripPoints = pids.keys) to pids)
+            return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm) to
+                (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm) to pids)
         }
         var (mapper, pm) = mappers()
         configChanged = false
@@ -221,7 +217,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
 
         try {
             var frames = 0; var tStat = System.currentTimeMillis()
-            while (running.get() && active.get() && screenOn.get() && prefs.mode != "off" && !Calibration.active) {
+            while (running.get() && active.get() && screenOn.get() && prefs.mode != "off") {
                 val t0 = System.currentTimeMillis()
                 if (configChanged) {
                     configChanged = false
@@ -251,46 +247,9 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         }
     }
 
-    /** Strip calibration: show the colour band above each part of the strip, live, while the phone moves the ends. */
-    private fun calibrationSession() {
-        val hue = Hue(prefs.bridgeIp!!, prefs.appKey)
-        val area = hue.areas().firstOrNull { it.id == prefs.areaId } ?: run { Calibration.stop(); throw IllegalStateException("entertainment area not found") }
-        val out = Output(hue, area)
-        val xs = (0 until area.channels.length()).associate {
-            val ch = area.channels.getJSONObject(it)
-            ch.getInt("channel_id") to ch.getJSONObject("position").getDouble("x")
-        }
-        out.start()
-        status.set(Status.CALIBRATING)
-        try {
-            while (running.get() && Calibration.active) {
-                val t0 = System.currentTimeMillis()
-                if (t0 - Calibration.lastTouch > 180_000) { Calibration.stop(); break }
-                val name = Calibration.light ?: break
-                if (out.outdated()) break
-                if (name in out.gradients) {
-                    Calibration.segments = 5
-                    out.sendPoints(mapOf(name to Calibration.points(5, prefs.tvWidthCm)))
-                    out.sendStream(xs.keys.associateWith { FloatArray(3) })
-                } else {
-                    val strip = out.names.filter { it.value == name }.keys.sortedBy { xs[it] }
-                    Calibration.segments = strip.size
-                    out.sendStream(Calibration.frame(xs.keys.toList(), strip, prefs.tvWidthCm))
-                }
-                val wait = 40 - (System.currentTimeMillis() - t0)
-                if (wait > 0) try { Thread.sleep(wait) } catch (_: InterruptedException) {}
-            }
-        } finally {
-            out.stop()
-            status.set(Status.IDLE)
-        }
-    }
-
-    enum class Status { IDLE, WAITING, SYNCING, CALIBRATING, ERROR }
+    enum class Status { IDLE, WAITING, SYNCING, ERROR }
 
     companion object {
-        /** Whether the TV has bottom Ambilight LEDs (null until the topology was read once). */
-        @Volatile var tvHasBottom: Boolean? = null
         const val TAG = "AmbiHue"
         val status = AtomicReference(Status.IDLE)
         val lastError = AtomicReference("")
@@ -301,7 +260,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val knownLights = AtomicReference<List<String>>(emptyList())
 
         @Volatile private var workerRef: Thread? = null
-        /** Wake the main loop now (e.g. calibration started) instead of after its current pause. */
+        /** Wake the main loop now instead of after its current pause. */
         fun poke() { workerRef?.interrupt() }
 
         fun start(ctx: Context) {
