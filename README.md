@@ -1,99 +1,74 @@
 # AmbiHue Sync
 
-**Works with Philips Ambilight TVs and Philips Hue – runs directly on the TV.**
-An Android TV app for Philips Ambilight TVs that mirrors the Ambilight colours to Philips Hue lights
-via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" feature is missing.
+**Your Philips Ambilight, extended to your Philips Hue lights – running right on the TV.**
 
-> **Unofficial project.** Not affiliated with, endorsed by or connected to Philips, TP Vision or Signify.
-> "Philips", "Ambilight" and "Hue" are trademarks of their respective owners.
+AmbiHue Sync is a small Android TV app for Philips Ambilight TVs. It reads the Ambilight colours on the TV
+and streams them to the Hue lights around it. No PC, no hub, no cloud.
 
-🇩🇪 [Deutsch weiter unten](#deutsch)
+<p align="center"><img src="docs/screenshots/tv-ready.jpg" width="720" alt="TV screen: All set"></p>
 
-## How it works
-- Lights are set up only in the **normal Hue app**: create an *Entertainment area* (Settings → Entertainment areas) with your lights and place them around the TV.
-- The app runs in the background on the TV. **When you switch Ambilight on** (remote or Ambilight menu), the Hue lights follow the Ambilight. **Switch Ambilight off or turn off the TV** and Hue takes over again – the previous scene / light states are restored.
-- Colours are read from the TV's local JointSPACE API (~25×/s) and streamed to the Hue bridge (DTLS, ~25 updates/s), with smoothing and scene-cut detection.
-- Nothing to calibrate: lights and their positions come from the Hue app. Hue gradient light strips are recognised
-  (e.g. 2 m) and centred under the TV; the only thing the app asks for is the TV size, prefilled from the model number.
-- **Setup and settings happen on your phone:** the TV only shows a QR code. Scan it and a step-by-step assistant
-  (served by the TV itself, no cloud) guides you through pairing the Hue Bridge, choosing the entertainment area,
-  pairing the TV and confirming the TV size. Scan the same QR code later to change settings.
+## Features
+- **Follows Ambilight.** Switch Ambilight on and your Hue lights join in. Switch it off (or the TV) and Hue
+  takes over again, restoring the scene you had before.
+- **Set up on your phone.** The TV only shows a QR code. Scan it and a step-by-step assistant, served by the TV
+  itself, walks you through everything.
+- **Uses your Hue setup.** Which lights take part and where they stand comes from an *Entertainment area* in the
+  Hue app. The only thing the app asks is your TV size, prefilled from the model number.
+- **Gradient light strips** get several colours along their length and are centred under the TV automatically.
+- Smooth fades, fast reaction to scene cuts, ~25 updates per second.
 
 ## Requirements
-- Philips Android / Google TV with Ambilight (JointSPACE API v6, models ~2016+)
-- Philips Hue Bridge (square, v2) and colour lights / gradient strips
-- TV and bridge on the same network
+- Philips Android TV / Google TV with Ambilight
+- Philips Hue Bridge (square model) with colour lights or gradient light strips
+- An Entertainment area in the Hue app (the assistant shows you how)
+- TV, bridge and phone on the same network
 
-## Install (sideload via ADB)
-1. On the TV: Settings → System → About → click **Build** 7× to enable developer options.
-   Then Settings → System → Developer options → enable **USB debugging** / **Network debugging**.
-2. On your computer install ADB (`brew install --cask android-platform-tools` on macOS).
-3. Download `AmbiHueSync.apk` from the [latest release](../../releases/latest).
-4. Connect and install (accept the prompt on the TV):
+## Install
+1. On the TV, enable developer options: *Settings → System → About →* click **Build** 7 times.
+   Then turn on **USB debugging** / **Network debugging** under *Settings → System → Developer options*.
+2. Install ADB on your computer (macOS: `brew install --cask android-platform-tools`).
+3. Download `AmbiHueSync.apk` from the [latest release](../../releases/latest) and install it:
    ```bash
-   adb connect <TV-IP>:5555
+   adb connect 192.168.1.50:5555
    adb install -r AmbiHueSync.apk
    ```
-5. Open **AmbiHue Sync** from the TV's app list and scan the QR code with your phone (same network).
-   The assistant walks you through: Hue Bridge (press its button) → entertainment area → TV pairing (PIN shown on the TV)
-   → TV size → test.
+   Use your TV's IP address and accept the prompt on the TV.
+4. Open **AmbiHue Sync** from the TV's app list.
 
-## Settings
-| Setting | Meaning |
-|---|---|
-| Sync | *while Ambilight is on* (default), *always* (while the TV is on), *off* |
-| Brightness | brightness of the Hue lights while syncing |
-| TV size | detected from the Philips model number (e.g. 55OLED810 → 55″); change only if detection fails |
+## Setup
+The TV shows a QR code. Scan it with your phone and follow the steps.
 
-## Security
-The phone page is only reachable in your local network and every request needs the secret token contained in the QR code.
+<p align="center"><img src="docs/screenshots/tv-welcome.jpg" width="720" alt="TV screen: Welcome, scan the QR code"></p>
 
-## Limitations
-- Gradient light strips: the entertainment stream only offers 3 fixed sections, so AmbiHue Sync drives them through the
-  normal Hue API with **5 colour points** instead (~5 updates/s, the bridge blends smoothly). Per-point brightness is not
-  possible there, so strip ends beyond the TV carry the edge colour without fading.
-- The TV's JointSPACE API is only *read*; writing Ambilight colours through it is slow (~4/s) and can crash the API service.
-- TVs without bottom Ambilight LEDs: the bottom edge is estimated from all zones (each top column corrected by the
-  top-to-bottom change seen at the sides), so a strip under the TV still gets several colours.
+| Welcome | 1 · Hue Bridge | 2 · Entertainment area |
+|:-:|:-:|:-:|
+| <img src="docs/screenshots/phone-1-welcome.png" width="240"> | <img src="docs/screenshots/phone-2-bridge.png" width="240"> | <img src="docs/screenshots/phone-3-area.png" width="240"> |
+| What you need | Press the button on the bridge | Pick the area – with a guide for the Hue app |
 
-## Build
+| 3 · Pair the TV | 4 · TV size | 5 · Try it out |
+|:-:|:-:|:-:|
+| <img src="docs/screenshots/phone-4-tv-pairing.png" width="240"> | <img src="docs/screenshots/phone-5-tv-size.png" width="240"> | <img src="docs/screenshots/phone-6-test.png" width="240"> |
+| Enter the code shown on the TV | Prefilled from the model number | Switch Ambilight on |
+
+## Usage
+Just use Ambilight as usual – the Hue lights follow it while it is on.
+To change settings later, open the app on the TV and scan the same QR code.
+
+<p align="center"><img src="docs/screenshots/phone-7-settings.png" width="240" alt="Settings"></p>
+
+Settings: sync *with Ambilight* (default), *always* or *off*, brightness, entertainment area, TV size and re-pairing.
+The phone page is only reachable in your home network and needs the secret token from the QR code.
+
+## Build from source
 GitHub Actions builds the APK on every push and attaches it to releases for `v*` tags.
-Locally: open `android/` in Android Studio, or `gradle assembleRelease` with JDK 17 + Android SDK.
-
-`prototype/` contains the original Python prototype (runs on a Mac/PC instead of the TV).
+Locally: open `android/` in Android Studio, or run `gradle assembleRelease` with JDK 17 and the Android SDK.
 
 ## Credits
 TV pairing scheme based on the public [Pylips](https://github.com/eslavnov/pylips) project.
 
----
-
-## Deutsch
-
-**Philips Ambilight → Philips Hue, direkt auf dem Fernseher.**
-Eine Android-TV-App für Philips-Ambilight-Fernseher, die die Ambilight-Farben über die Hue-Entertainment-Schnittstelle an Philips-Hue-Lampen überträgt – für Fernseher, bei denen „Ambilight + Hue“ fehlt.
-
-> **Inoffizielles Projekt.** Nicht mit Philips, TP Vision oder Signify verbunden.
-
-### So funktioniert's
-- Die Lampen richtest du nur in der **normalen Hue-App** ein: Einstellungen → Entertainment-Bereiche → Bereich anlegen und Lampen um den TV platzieren.
-- Die App läuft im Hintergrund auf dem TV. **Schaltest du das Ambilight ein**, folgen die Hue-Lampen dem Ambilight. **Ambilight aus oder TV aus** → Hue übernimmt wieder, die vorherige Szene wird wiederhergestellt.
-- Weiche Übergänge, Szenenwechsel-Erkennung. Nichts zu kalibrieren: Lampen und Positionen kommen aus der Hue-App, Hue-Gradient-Lightstrips werden erkannt (z.&nbsp;B. 2 m) und mittig unter den TV gelegt. Gefragt wird nur die TV-Größe, vorausgefüllt aus der Modellnummer.
-- **Einrichtung und Einstellungen am Handy:** Der Fernseher zeigt nur einen QR-Code. Scannen, und ein Schritt-für-Schritt-Assistent
-  (läuft direkt auf dem TV, keine Cloud) führt durch Hue Bridge, Entertainment-Bereich, TV-Kopplung und TV-Größe.
-  Später denselben QR-Code scannen, um Einstellungen zu ändern.
-
-### Installation (per ADB)
-1. Am TV: Einstellungen → System → Info → 7× auf **Build** klicken (Entwickleroptionen).
-   Dann Einstellungen → System → Entwickleroptionen → **USB-Debugging** / **Netzwerk-Debugging** einschalten.
-2. Am Computer ADB installieren (macOS: `brew install --cask android-platform-tools`).
-3. `AmbiHueSync.apk` aus dem [neuesten Release](../../releases/latest) laden.
-4. Verbinden und installieren (Abfrage am TV bestätigen):
-   ```bash
-   adb connect <TV-IP>:5555
-   adb install -r AmbiHueSync.apk
-   ```
-5. **AmbiHue Sync** in der App-Liste des TVs öffnen und den QR-Code mit dem Handy scannen (gleiches WLAN).
-   Der Assistent führt durch: Hue Bridge (Knopf drücken) → Entertainment-Bereich → TV koppeln (PIN vom Bildschirm) → TV-Größe → Test.
-
 ## License
 MIT – see [LICENSE](LICENSE).
+
+---
+<sub>Unofficial project, not affiliated with or endorsed by Philips, TP Vision or Signify.
+Philips, Ambilight and Hue are trademarks of their respective owners.</sub>
