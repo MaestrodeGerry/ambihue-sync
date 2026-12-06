@@ -34,29 +34,41 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
     fun stop() { runCatching { server?.close() } }
 
     // ------------------------------------------------------------------ HTTP
-    private class Req(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: String) {
+    private class Req(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val raw: ByteArray) {
+        val body: String get() = String(raw, Charsets.UTF_8)
         fun json(): JSONObject = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
     }
 
+    private fun readLine(ins: java.io.InputStream): String? {
+        val b = java.io.ByteArrayOutputStream()
+        while (true) {
+            val c = ins.read()
+            if (c < 0) return if (b.size() == 0) null else b.toString("UTF-8")
+            if (c == '\n'.code) return b.toString("UTF-8").trimEnd('\r')
+            b.write(c)
+            if (b.size() > 16384) return null
+        }
+    }
+
     private fun handle(c: Socket) {
-        c.soTimeout = 15000
-        val inp = c.getInputStream().bufferedReader()
-        val first = inp.readLine() ?: return
+        c.soTimeout = 30000
+        val ins = java.io.BufferedInputStream(c.getInputStream())
+        val first = readLine(ins) ?: return
         val headers = HashMap<String, String>()
         while (true) {
-            val l = inp.readLine() ?: break
+            val l = readLine(ins) ?: break
             if (l.isEmpty()) break
             if (':' in l) headers[l.substringBefore(':').trim().lowercase()] = l.substringAfter(':').trim()
         }
-        val len = headers["content-length"]?.toIntOrNull() ?: 0
-        val buf = CharArray(len); var read = 0
-        while (read < len) { val n = inp.read(buf, read, len - read); if (n < 0) break; read += n }
+        val len = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, 20_000_000)
+        val buf = ByteArray(len); var read = 0
+        while (read < len) { val n = ins.read(buf, read, len - read); if (n < 0) break; read += n }
         val parts = first.split(" ")
         val target = parts.getOrElse(1) { "/" }
         val query = target.substringAfter('?', "").split('&').filter { '=' in it }.associate {
             URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
         }
-        val req = Req(parts[0], target.substringBefore('?'), query, headers, String(buf, 0, read))
+        val req = Req(parts[0], target.substringBefore('?'), query, headers, if (read == len) buf else buf.copyOf(read))
 
         if (!req.path.startsWith("/api/")) {
             val html = ctx.assets.open("web/index.html").use { it.readBytes() }
@@ -152,9 +164,15 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             val j = r.json()
             val name = j.getString("light")
             val wasActive = Calibration.active
-            Calibration.update(name, j.getDouble("leftCm").toFloat().coerceIn(0f, 1000f), j.getDouble("rightCm").toFloat().coerceIn(0f, 1000f))
+            Calibration.mode = if (j.optString("mode") == "photo") "photo" else "bands"
+            Calibration.update(name, j.optDouble("leftCm", 100.0).toFloat().coerceIn(0f, 1000f), j.optDouble("rightCm", 100.0).toFloat().coerceIn(0f, 1000f))
             if (!wasActive) { SyncService.poke(); MainActivity.bringToFront(ctx) }
             JSONObject().put("ok", true).put("segments", Calibration.segments).put("tvVisible", MainActivity.visible)
+        }
+
+        "/api/calibrate/photo" -> {
+            Calibration.lastTouch = System.currentTimeMillis()
+            PhotoCalibration.analyze(r.raw, prefs.tvWidthCm).json()
         }
 
         "/api/calibrate/stop" -> {
