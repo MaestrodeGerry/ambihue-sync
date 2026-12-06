@@ -73,16 +73,20 @@ class MainActivity : Activity() {
         val card = FrameLayout(this).apply {
             setPadding(dp(22), dp(22), dp(22), dp(22))
             background = GradientDrawable().apply { cornerRadius = dp(32).toFloat(); setColor(Color.WHITE) }
-            elevation = dp(18).toFloat()
             addView(qr, FrameLayout.LayoutParams(dp(260), dp(260)))
+        }
+        // soft shadow drawn around the card (elevation shadows looked clipped on the TV)
+        val shadowed = SoftShadowFrame(this, dp(32).toFloat(), dp(28).toFloat(), dp(10).toFloat()).apply {
+            setPadding(dp(48), dp(48), dp(48), dp(48))
+            addView(card, FrameLayout.LayoutParams(-2, -2))
         }
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(96), 0, dp(96), 0)
+            setPadding(dp(96), 0, dp(48), 0)
             addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(card, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(64) })
+            addView(shadowed, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(16) })
         }
 
         calib = CalibrationView(this).apply { visibility = View.GONE }
@@ -226,5 +230,19 @@ class CalibrationView(ctx: Context) : View(ctx) {
         c.drawRect(0f, 0f, e, h, p); c.drawRect(w - e, 0f, w, h, p)
         label.textSize = h * 0.035f
         c.drawText(Net.t("Kalibrierung – Einstellung am Handy", "Calibration – adjust on your phone"), w / 2, h * 0.92f, label)
+    }
+}
+
+/** Frame that paints a soft, blurred shadow under its first child (a rounded card). */
+class SoftShadowFrame(ctx: Context, private val radius: Float, private val blur: Float, private val dy: Float) : FrameLayout(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(110, 0, 0, 30)
+        maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    init { setWillNotDraw(false); setLayerType(LAYER_TYPE_SOFTWARE, null); clipChildren = false; clipToPadding = false }
+
+    override fun onDraw(c: Canvas) {
+        val ch = getChildAt(0) ?: return
+        c.drawRoundRect(RectF(ch.left.toFloat(), ch.top + dy, ch.right.toFloat(), ch.bottom + dy), radius, radius, p)
     }
 }
