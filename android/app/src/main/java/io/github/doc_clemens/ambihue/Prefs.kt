@@ -22,7 +22,11 @@ class Prefs(ctx: Context) {
     var smoothingMs: Int get() = p.getInt("smoothing_ms", 300); set(v) = p.edit().putInt("smoothing_ms", v).apply()
     var brightness: Float get() = p.getFloat("brightness", 1f); set(v) = p.edit().putFloat("brightness", v).apply()
     var saturation: Float get() = p.getFloat("saturation", 1f); set(v) = p.edit().putFloat("saturation", v).apply()
-    var tvWidthCm: Int get() = p.getInt("tv_width_cm", 122); set(v) = p.edit().putInt("tv_width_cm", v).apply()
+    /** Picture width: set by the user, else derived from the TV's model number (e.g. 55" -> 122 cm). 0 resets to automatic. */
+    var tvWidthCm: Int
+        get() = if (p.contains("tv_width_cm")) p.getInt("tv_width_cm", 122) else TvInfo.diagonalInch?.let { TvInfo.widthCm(it) } ?: 122
+        set(v) { if (v <= 0) p.edit().remove("tv_width_cm").apply() else p.edit().putInt("tv_width_cm", v).apply() }
+    val tvWidthAuto get() = !p.contains("tv_width_cm") && TvInfo.diagonalInch != null
 
     /** per light name: {"lengthCm":200,"fade":true} for strips wider than the TV */
     var lights: JSONObject

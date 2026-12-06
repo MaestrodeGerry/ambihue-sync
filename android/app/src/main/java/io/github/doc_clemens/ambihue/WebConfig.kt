@@ -110,6 +110,15 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             JSONObject().put("ok", true).put("areas", arr)
         }
 
+        "/api/strips" -> {
+            val hue = hue()
+            val a = hue.areas().firstOrNull { it.id == prefs.areaId } ?: throw IllegalStateException("no area")
+            val strips = Strips.candidates(hue, a)
+            JSONObject().put("ok", true).put("strips", Strips.toJson(strips, prefs.lights))
+                .put("tv", JSONObject().put("model", TvInfo.model ?: JSONObject.NULL).put("inch", TvInfo.diagonalInch ?: JSONObject.NULL)
+                    .put("widthCm", prefs.tvWidthCm).put("auto", prefs.tvWidthAuto))
+        }
+
         "/api/area" -> {
             val id = r.json().getString("id")
             val hue = hue()
@@ -134,7 +143,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             if (j.has("smoothingMs")) prefs.smoothingMs = j.getInt("smoothingMs").coerceIn(0, 3000)
             if (j.has("brightness")) prefs.brightness = j.getDouble("brightness").toFloat().coerceIn(0.05f, 1f)
             if (j.has("saturation")) prefs.saturation = j.getDouble("saturation").toFloat().coerceIn(0f, 2f)
-            if (j.has("tvWidthCm")) prefs.tvWidthCm = j.getInt("tvWidthCm").coerceIn(30, 400)
+            if (j.has("tvWidthCm")) prefs.tvWidthCm = j.getInt("tvWidthCm").let { if (it <= 0) 0 else it.coerceIn(30, 400) }
             j.optJSONObject("lights")?.let { prefs.lights = it }
             JSONObject().put("ok", true)
         }
@@ -201,6 +210,8 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("brightness", prefs.brightness.toDouble())
             .put("saturation", prefs.saturation.toDouble())
             .put("tvWidthCm", prefs.tvWidthCm)
+            .put("tvWidthAuto", prefs.tvWidthAuto)
+            .put("tvModel", TvInfo.model ?: JSONObject.NULL)
             .put("lights", prefs.lights)
             .put("knownLights", JSONArray(SyncService.knownLights.get()))
             .put("status", SyncService.status.get().name)

@@ -111,7 +111,8 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val names = hue.channelNames(area)
         knownLights.set(names.values.distinct())
         val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
-        var mapper = Mapper(topo, area.channels, names, prefs.lights, prefs.tvWidthCm)
+        val strips = runCatching { Strips.candidates(hue, area) }.getOrDefault(emptyList())
+        var mapper = Mapper(topo, area.channels, names, Strips.effective(prefs.lights, strips), prefs.tvWidthCm)
         configChanged = false
         val smoother = Smoother()
         val stream = HueStream(hue, area, prefs.clientKey!!)
@@ -154,7 +155,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
                 if (configChanged) {
                     configChanged = false
                     if (prefs.areaId != area.id) break
-                    mapper = Mapper(topo, area.channels, names, prefs.lights, prefs.tvWidthCm)
+                    mapper = Mapper(topo, area.channels, names, Strips.effective(prefs.lights, strips), prefs.tvWidthCm)
                 }
                 Thread.interrupted() // clear interrupts from pref changes
                 val out = smoother.step(mapper.map(latest.get()), prefs.smoothingMs, prefs.brightness, prefs.saturation)

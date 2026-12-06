@@ -81,6 +81,21 @@ class Hue(val ip: String, var appKey: String? = null) {
         return out
     }
 
+    /** light (device) name -> (model id, product name) for the lights of an area */
+    fun lightProducts(area: Area): Map<String, Pair<String, String>> {
+        val names = channelNames(area).values.toSet()
+        val devs = get("device")
+        val out = HashMap<String, Pair<String, String>>()
+        for (i in 0 until devs.length()) {
+            val d = devs.getJSONObject(i)
+            val n = d.getJSONObject("metadata").getString("name")
+            if (n !in names) continue
+            val pd = d.optJSONObject("product_data") ?: continue
+            out[n] = pd.optString("model_id") to pd.optString("product_name")
+        }
+        return out
+    }
+
     // ------------------------------------------------------------------ snapshot / restore
     class Snapshot(val scenes: List<String>, val lights: Map<String, JSONObject>)
 

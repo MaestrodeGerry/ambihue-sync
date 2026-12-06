@@ -97,6 +97,7 @@ class Mapper(
                 return -o.getDouble("leftCm").toFloat() / half to o.getDouble("rightCm").toFloat() / half
             val len = o.optDouble("lengthCm", 0.0).toFloat()
             if (len <= 0) return null
+            if (len <= tvWidthCm) return -1f to 1f   // not wider than the TV: spread over the whole picture
             return -len / 2 / half to len / 2 / half
         }
 

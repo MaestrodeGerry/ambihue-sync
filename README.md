@@ -45,8 +45,8 @@ via the Hue Entertainment API – for TVs where the built-in "Ambilight + Hue" f
 | Sync | *while Ambilight is on* (default), *always* (while the TV is on), *off* |
 | Smoothing | fade time; higher = calmer |
 | Brightness / Saturation | colour tuning |
-| TV width | width of the TV picture in cm |
-| Length per light | for strips wider than the TV (e.g. 200 cm under a 122 cm TV) |
+| TV size | detected from the Philips model number (e.g. 55OLED810 → 55″ → 122 cm); change only if detection fails |
+| Light strips | length detected from the Hue product (e.g. Hue gradient lightstrip = 2 m); fine-tune with **Align** |
 
 ## Security
 The phone page is only reachable in your local network and every request needs the secret token contained in the QR code.
