@@ -22,6 +22,8 @@ class Mapper(
     lights: JSONObject,
     tvWidthCm: Int,
     private val spread: Float = 0.3f,
+    /** TVs without bottom LEDs: "bottom" = estimate from the lowest side zones, "top" = top-edge columns, "mix" = both. */
+    private val bottomSource: String = "bottom",
 ) {
     private val zones = HashMap<Zone, FloatArray>()
     private val mapping = HashMap<Int, List<Pair<Float, Zone>>>()
@@ -124,19 +126,31 @@ class Mapper(
         return cols[tops.last().second]
     }
 
-    /** No bottom LEDs: picture columns from the top edge, blended into the lowest side zones at the corners. */
+    /**
+     * No bottom LEDs: synthesise the bottom edge. "bottom": soft gradient between the lowest side zones
+     * (the next zone up weighted in a little); "top": picture columns from the top edge; "mix": top columns
+     * in the middle, blended into the lowest side zones at the corners.
+     */
     private fun withVirtualBottom(cols: Map<Zone, FloatArray>): Map<Zone, FloatArray> {
         if (hasBottom) return cols
-        val l = cols["left" to 0] ?: return cols
-        val r = cols["right" to 0] ?: return cols
+        fun low(side: String): FloatArray? {
+            val c0 = cols[side to 0] ?: return null
+            val c1 = cols[side to 1] ?: return c0
+            return FloatArray(3) { c0[it] * 0.8f + c1[it] * 0.2f }
+        }
+        val l = low("left") ?: return cols
+        val r = low("right") ?: return cols
         val out = HashMap(cols)
         for ((k, z) in zones) {
             if (k.first != "vbottom") continue
             val u = z[0]; val t = (u + 1) / 2
             val side = FloatArray(3) { l[it] * (1 - t) + r[it] * t }
             val top = topAt(cols, u)
-            val e = min(1f, abs(u)).pow(4)
-            out[k] = if (top == null) side else FloatArray(3) { side[it] * e + top[it] * (1 - e) }
+            out[k] = when {
+                top == null || bottomSource == "bottom" -> side
+                bottomSource == "top" -> top
+                else -> min(1f, abs(u)).pow(4).let { e -> FloatArray(3) { side[it] * e + top[it] * (1 - e) } }
+            }
         }
         return out
     }

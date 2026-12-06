@@ -510,13 +510,16 @@ async function calibrate(name, left0, right0, back, fixedLen) {
     <div class="kv"><span>${T("Links über den TV-Rand", "Left beyond TV edge")}</span><b id="kl"></b></div>
     <div class="kv"><span>${T("Rechts über den TV-Rand", "Right beyond TV edge")}</span><b id="kr"></b></div>
     <div class="kv"><span>${T("Strip-Länge", "Strip length")}</span><b id="kt"></b></div>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <button class="btn soft mini" id="sl">⟵</button><button class="btn soft mini" id="sr">⟶</button>
-      <span class="muted" style="font-size:14px;align-self:center">${T("ganzen Strip verschieben", "shift whole strip")}</span></div>
   </div>
   <div class="card"><div class="row"><div class="grow">${T("Richtung umkehren", "Reverse direction")}
       <small>${T("Wenn links und rechts am Strip vertauscht sind (Kabel rechts)", "If left and right are swapped on the strip (cable on the right)")}</small></div>
       <label class="switch"><input type="checkbox" id="rev" ${rev ? "checked" : ""}><span></span></label></div></div>
+  ${S.tvHasBottom ? "" : `<h2 style="margin-top:22px">${T("Farbquelle", "Colour source")}</h2>
+  <div class="card">
+    <div class="seg" id="src"><button data-v="bottom">${T("Unterkante", "Bottom edge")}</button><button data-v="mix">${T("Mischung", "Mix")}</button><button data-v="top">${T("Oberkante", "Top edge")}</button></div>
+    <p style="margin:10px 0 0;font-size:14px">${T("Dein Fernseher hat unten keine Ambilight-LEDs. <b>Unterkante</b> schätzt den unteren Bildrand aus den untersten Seiten-LEDs (empfohlen), <b>Oberkante</b> nimmt die Farben vom oberen Rand.",
+      "Your TV has no Ambilight LEDs at the bottom. <b>Bottom edge</b> estimates the lower picture edge from the lowest side LEDs (recommended), <b>Top edge</b> uses the colours along the top.")}</p>
+  </div>`}
   <h2 style="margin-top:22px">${T("Unterteilungen", "Sections")}</h2>
   <div class="card">
     <div class="seg" id="pts"><button data-v="3">3</button><button data-v="5">5</button></div>
@@ -588,13 +591,14 @@ async function calibrate(name, left0, right0, back, fixedLen) {
     else if (right < -left + 20) right = -left + 20;
     sync();
   };
-  const shift = d => { if (left - d < 0 || right + d < 0) return; left -= d; right += d; sync(); };
-  on("sl", "click", () => shift(-2)); on("sr", "click", () => shift(2));
   const finish = async save => {
     done = true; clearTimeout(pending);
     await api("calibrate/stop", { save }).catch(() => {});
     await refresh(); back();
   };
+  const markSrc = () => document.querySelectorAll("#src button").forEach(b => b.classList.toggle("on", b.dataset.v === (S.colorSource || "bottom")));
+  markSrc();
+  document.querySelectorAll("#src button").forEach(b => b.onclick = async () => { await api("settings", { colorSource: b.dataset.v }); await refresh(); markSrc(); });
   on("rev", "change", e => { rev = e.target.checked; sendT = 0; send(); });
   on("save", "click", () => finish(true));
   on("cancel", "click", () => finish(false));

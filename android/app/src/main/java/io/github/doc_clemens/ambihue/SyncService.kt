@@ -173,12 +173,15 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         val names = out.names
         knownLights.set(names.values.distinct())
         val topo = tv.topology() ?: throw IllegalStateException("TV not reachable")
+        tvHasBottom = topo.optInt("bottom") > 0
         val strips = runCatching { Strips.candidates(hue, area) }.getOrDefault(emptyList())
         fun mappers(): Pair<Mapper, Pair<Mapper, Map<Int, Pair<String, Int>>>> {
             Strips.fixStaleLengths(prefs, strips)
             val lights = Strips.effective(prefs.lights, strips)
             val (pc, pids) = pointChannels(out.gradients.keys, lights)
-            return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm) to (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm) to pids)
+            val src = prefs.colorSource
+            return Mapper(topo, area.channels, names, lights, prefs.tvWidthCm, bottomSource = src) to
+                (Mapper(topo, pc, emptyMap(), org.json.JSONObject(), prefs.tvWidthCm, bottomSource = src) to pids)
         }
         var (mapper, pm) = mappers()
         configChanged = false
@@ -286,6 +289,8 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
     enum class Status { IDLE, WAITING, SYNCING, CALIBRATING, ERROR }
 
     companion object {
+        /** Whether the TV has bottom Ambilight LEDs (null until the topology was read once). */
+        @Volatile var tvHasBottom: Boolean? = null
         const val TAG = "AmbiHue"
         val status = AtomicReference(Status.IDLE)
         val lastError = AtomicReference("")
