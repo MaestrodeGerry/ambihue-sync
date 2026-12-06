@@ -349,7 +349,7 @@ const screens = {
     <h2>${T("Bereich & Lampen", "Area & lights")}</h2>
     <div class="card">
       <div class="row"><div class="grow">${T("Entertainment-Bereich", "Entertainment area")}<small>${esc(S.areaName || "–")}</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="area">${T("Ändern", "Change")}</button></div>
-      <div class="row"><div class="grow">${T("Lampen & Lightstrips", "Lights & strips")}<small>${S.tvWidthCm} cm ${T("Bildbreite", "picture width")}</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="lights">${T("Anpassen", "Adjust")}</button></div>
+      <div class="row"><div class="grow">${T("Lampen & Lightstrips", "Lights & strips")}<small>${T("Fernseher", "TV")} ${Math.round(S.tvWidthCm / 2.214)}″</small></div><button class="btn soft" style="width:auto;margin:0;padding:10px 14px" id="lights">${T("Anpassen", "Adjust")}</button></div>
     </div>
 
     <h2>${T("Hilfe", "Help")}</h2>
@@ -425,12 +425,9 @@ async function lightsForm(wizard) {
   <p>${T("Das meiste erkennt die App selbst. Die Position der Lampen kommt aus der Hue-App.",
          "The app detects most of this by itself. Light positions come from the Hue app.")}</p>
   <div class="card">
-    <div class="row"><div class="grow">${T("Fernseher", "TV")}
-      <small>${tv.auto ? `${tv.inch}″ · ${esc((tv.model || "").split("/")[0])} · ${T("erkannt", "detected")}` : T("Größe bitte wählen", "please choose the size")}</small></div>
-      <b style="font-variant-numeric:tabular-nums">${W} cm</b></div>
-    <div id="tvsize" style="display:${tv.auto ? "none" : "block"}" class="row"><div class="grow">${T("Bildschirmdiagonale", "Screen size")}</div>
-      <select id="inch" style="width:120px">${inches.map(i => `<option value="${i}" ${Math.round(W / 2.214) === i ? "selected" : ""}>${i}″</option>`).join("")}</select></div>
-    ${tv.auto ? `<button class="btn ghost mini" id="tvchange" style="padding-left:0">${T("Größe ändern", "Change size")}</button>` : ""}
+    <div class="row"><div class="grow">${T("Bildschirmgröße", "Screen size")}
+      <small>${tv.auto ? esc((tv.model || "").split("/")[0]) + " · " + T("erkannt", "detected") : T("bitte eintragen", "please enter")}</small></div>
+      <input id="inch" class="short" type="number" inputmode="numeric" min="20" max="120" value="${Math.round(W / 2.214)}"> ″</div>
   </div>
   ${strips.length ? `<h2>Lightstrips</h2>` + strips.map((x, i) => {
     const len = lenOf(x);
@@ -439,15 +436,17 @@ async function lightsForm(wizard) {
       <div class="row"><div class="grow"><b>${esc(x.name)}</b><small>${esc(x.product || "")}${x.knownLengthCm ? " · " + (x.knownLengthCm / 100).toString().replace(".", T(",", ".")) + " m · " + T("erkannt", "detected") : ""}</small></div></div>
       ${len ? "" : `<div class="row"><div class="grow">${T("Länge des Strips", "Strip length")}</div><input class="short" type="number" id="l${i}" value="${W}"> cm</div>`}
       <p style="font-size:14px;margin:6px 0 0">${len ? (wide
-        ? T(`Länger als der Fernseher: Das Bild liegt auf den mittleren ${W} cm, die Enden tragen die Randfarbe weiter und blenden aus.`, `Longer than the TV: the picture covers the middle ${W} cm, the ends carry the edge colour and fade out.`)
+        ? T("Länger als der Fernseher: Das Bild liegt mittig auf Fernsehbreite, die Enden tragen die Randfarbe weiter und blenden aus.", "Longer than the TV: the picture covers the TV-wide middle, the ends carry the edge colour and fade out.")
         : T("Nicht breiter als der Fernseher: Der Strip zeigt das ganze Bild.", "Not wider than the TV: the strip shows the whole picture.")) : ""}</p>
       <button class="btn soft" data-cal="${i}">${T("Ausrichten", "Align")}${x.saved && x.saved.leftCm !== undefined ? " ✓" : ""}</button>
     </div>`;
   }).join("") : ""}
   <button class="btn" id="save">${wizard ? T("Weiter", "Continue") : T("Fertig", "Done")}</button>`);
 
-  on("tvchange", "click", () => { document.getElementById("tvsize").style.display = "flex"; document.getElementById("tvchange").remove(); });
-  on("inch", "change", async e => { await api("settings", { tvWidthCm: Math.round(+e.target.value * 2.214) }); lightsForm(wizard); });
+  on("inch", "change", async e => {
+    const i = +e.target.value;
+    if (i >= 20 && i <= 120) { await api("settings", { tvWidthCm: tv.inch === i ? 0 : Math.round(i * 2.214) }); lightsForm(wizard); }
+  });
   const collect = () => {
     const lights = Object.assign({}, S.lights || {});
     strips.forEach((x, i) => { const el = document.getElementById("l" + i); if (el && +el.value > 0) lights[x.name] = { lengthCm: +el.value, fade: true }; });
@@ -461,7 +460,8 @@ async function lightsForm(wizard) {
     calibrate(x.name, sv && sv.leftCm !== undefined ? sv.leftCm : len / 2, sv && sv.rightCm !== undefined ? sv.rightCm : len / 2, () => lightsForm(wizard));
   });
   on("save", "click", async () => {
-    if (!tv.auto && document.getElementById("inch")) await api("settings", { tvWidthCm: Math.round(+document.getElementById("inch").value * 2.214) });
+    const inch = +document.getElementById("inch").value;
+    if (inch >= 20 && inch <= 120) await api("settings", { tvWidthCm: tv.inch === inch ? 0 : Math.round(inch * 2.214) });
     await api("settings", { lights: collect() });
     await refresh();
     go(wizard ? "test" : "settings");
