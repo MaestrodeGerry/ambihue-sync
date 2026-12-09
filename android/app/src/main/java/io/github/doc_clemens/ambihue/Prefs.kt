@@ -21,6 +21,8 @@ class Prefs(ctx: Context) {
     var mode: String get() = p.getString("mode", "ambilight")!!; set(v) = p.edit().putString("mode", v).apply()
     var smoothingMs: Int get() = p.getInt("smoothing_ms", 300); set(v) = p.edit().putInt("smoothing_ms", v).apply()
     var brightness: Float get() = p.getFloat("brightness", 1f); set(v) = p.edit().putFloat("brightness", v).apply()
+    /** Gradient light strips: "fast" (3 segments, entertainment stream) or "precise" (5 colour points, slower). */
+    var stripMode: String get() = p.getString("strip_mode", "fast")!!; set(v) = p.edit().putString("strip_mode", v).apply()
     var saturation: Float get() = p.getFloat("saturation", 1f); set(v) = p.edit().putFloat("saturation", v).apply()
     /** Picture width: set by the user, else derived from the TV's model number (e.g. 55" -> 122 cm). 0 resets to automatic. */
     var tvWidthCm: Int

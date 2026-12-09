@@ -15,6 +15,7 @@ and streams them to the Hue lights around it. No PC, no hub, no cloud.
 - **Uses your Hue setup.** Which lights take part and where they stand comes from an *Entertainment area* in the
   Hue app. The only thing the app asks is your TV size, prefilled from the model number.
 - **Gradient light strips** get several colours along their length and are centred under the TV automatically.
+  Choose *Fast* (quick response, 3 segments via the entertainment stream) or *Precise* (5 colour points, slower).
 - Smooth fades, fast reaction to scene cuts, ~25 updates per second.
 
 ## Requirements
@@ -56,7 +57,8 @@ To change settings later, open the app on the TV and scan the same QR code.
 
 <p align="center"><img src="docs/screenshots/phone-7-settings.png" width="240" alt="Settings"></p>
 
-Settings: sync *with Ambilight* (default), *always* or *off*, brightness, entertainment area, TV size and re-pairing.
+Settings: sync *with Ambilight* (default), *always* or *off*, light strip *Fast* / *Precise*, brightness,
+entertainment area, TV size and re-pairing.
 The phone page is only reachable in your home network and needs the secret token from the QR code.
 
 ## Build from source

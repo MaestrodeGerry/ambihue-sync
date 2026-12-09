@@ -339,6 +339,13 @@ const screens = {
         "“With Ambilight”: Hue follows the TV only while Ambilight is on.")}</p>
     </div>
 
+    ${S.hasGradient === false ? "" : `<h2>${T("Lightstrip", "Light strip")}</h2>
+    <div class="card">
+      <div class="seg" id="smode">${[["fast", T("Schnell", "Fast")], ["precise", T("Präzise", "Precise")]].map(([v, l]) => `<button data-v="${v}" class="${(S.stripMode || "fast") === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <p style="margin:10px 0 0;font-size:14px">${T("<b>Schnell</b>: kurze Reaktionszeit, weniger Farbsegmente (3, Hue-Entertainment-Stream). <b>Präzise</b>: genauere Farben (5 Farbpunkte), reagiert langsamer und kann auch die anderen Lampen verzögern.",
+        "<b>Fast</b>: quick response, fewer colour segments (3, Hue entertainment stream). <b>Precise</b>: more accurate colours (5 colour points), slower; may also delay your other lights.")}</p>
+    </div>`}
+
     <h2>${T("Helligkeit", "Brightness")}</h2>
     <div class="card">
       ${slider("brightness", T("Helligkeit", "Brightness"), 10, 100, 5, Math.round(S.brightness * 100), v => v + " %")}
@@ -364,6 +371,10 @@ const screens = {
     document.querySelectorAll("#mode button").forEach(b => b.onclick = async () => {
       document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b));
       await api("settings", { mode: b.dataset.v });
+    });
+    document.querySelectorAll("#smode button").forEach(b => b.onclick = async () => {
+      document.querySelectorAll("#smode button").forEach(x => x.classList.toggle("on", x === b));
+      await api("settings", { stripMode: b.dataset.v });
     });
     bindSliders();
     on("area", "click", () => go("area"));

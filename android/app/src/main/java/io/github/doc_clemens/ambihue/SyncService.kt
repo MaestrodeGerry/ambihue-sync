@@ -109,12 +109,16 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
      * with 5 points (~5/s). If an area holds only gradient strips no stream is started at all.
      */
     /** Gradient strips set to 5 points (default) go via REST; strips set to 3 stay in the fast stream. */
-    /** Gradient strips are always driven with 5 colour points via the normal Hue API. */
-    private fun restLights(capable: Map<String, String>) = capable
+    /**
+     * "precise": gradient strips get 5 colour points via the normal Hue API (finer, but slower and it shares the
+     * Zigbee network with the stream). "fast" (default): everything through the entertainment stream (3 segments).
+     */
+    private fun restLights(capable: Map<String, String>) = if (prefs.stripMode == "precise") capable else emptyMap()
 
     private inner class Output(val hue: Hue, val area: Hue.Area) {
         val names = hue.channelNames(area)
         val capable: Map<String, String> = runCatching { hue.gradientLights(area) }.getOrDefault(emptyMap())
+            .also { hasGradient = it.isNotEmpty() }
         val gradients: Map<String, GradientDriver> = restLights(capable).mapValues { GradientDriver(hue, it.value) }
         fun outdated() = restLights(capable).keys != gradients.keys
         val streamIds: Set<Int> = names.filter { it.value !in gradients }.keys
@@ -127,6 +131,7 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
         fun start() {
             if (streamIds.isNotEmpty()) stream = HueStream(hue, area, prefs.clientKey!!).also { it.start() }
             else snapshot = runCatching { hue.snapshot(area) }.getOrNull()
+            if (gradients.isEmpty()) restRate.set(0f)
             if (gradients.isNotEmpty()) restThread = Thread {
                 var sent = 0; var t = System.currentTimeMillis()
                 while (alive.get()) {
@@ -250,13 +255,16 @@ class SyncService : Service(), SharedPreferences.OnSharedPreferenceChangeListene
     enum class Status { IDLE, WAITING, SYNCING, ERROR }
 
     companion object {
+        /** Whether the entertainment area contains a gradient light strip (null until known). */
+        @Volatile var hasGradient: Boolean? = null
         const val TAG = "AmbiHue"
         val status = AtomicReference(Status.IDLE)
         val lastError = AtomicReference("")
         val fps = AtomicReference(0f)
         /** REST updates per second per gradient strip */
         val restRate = AtomicReference(0f)
-        const val REST_INTERVAL_MS = 200L
+        /** Gradient REST updates: ~3/s per strip, low enough to leave the Zigbee network room for the stream. */
+        const val REST_INTERVAL_MS = 330L
         val knownLights = AtomicReference<List<String>>(emptyList())
 
         @Volatile private var workerRef: Thread? = null

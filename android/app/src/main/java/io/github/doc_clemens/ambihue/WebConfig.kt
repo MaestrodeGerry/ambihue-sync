@@ -155,6 +155,7 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             if (j.has("smoothingMs")) prefs.smoothingMs = j.getInt("smoothingMs").coerceIn(0, 3000)
             if (j.has("brightness")) prefs.brightness = j.getDouble("brightness").toFloat().coerceIn(0.05f, 1f)
             if (j.has("saturation")) prefs.saturation = j.getDouble("saturation").toFloat().coerceIn(0f, 2f)
+            if (j.has("stripMode")) j.getString("stripMode").let { if (it in setOf("fast", "precise")) prefs.stripMode = it }
             if (j.has("tvWidthCm")) prefs.tvWidthCm = j.getInt("tvWidthCm").let { if (it <= 0) 0 else it.coerceIn(30, 400) }
             j.optJSONObject("lights")?.let { prefs.lights = it }
             JSONObject().put("ok", true)
@@ -200,6 +201,8 @@ class WebConfig(private val ctx: Context, private val prefs: Prefs) {
             .put("brightness", prefs.brightness.toDouble())
             .put("saturation", prefs.saturation.toDouble())
             .put("tvWidthCm", prefs.tvWidthCm)
+            .put("stripMode", prefs.stripMode)
+            .put("hasGradient", SyncService.hasGradient ?: JSONObject.NULL)
             .put("tvWidthAuto", prefs.tvWidthAuto)
             .put("tvModel", TvInfo.model ?: JSONObject.NULL)
             .put("lights", prefs.lights)
