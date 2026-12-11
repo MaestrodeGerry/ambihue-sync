@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-boost:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       VERSION_NAME: '0.8.0-boost.1'
       VERSION_CODE: '1'
@@ -76,9 +76,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Install Android SDK 34
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+      - name: Check Android SDK 34 (preinstalled runner SDK)
+        shell: bash
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Android SDK: $SDK"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          if [[ ! -f "$SDK/platforms/android-34/android.jar" || ! -x "$SDK/build-tools/34.0.0/aapt2" || ! -x "$SDK/platform-tools/adb" ]]; then
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+          fi
+          test -f "$SDK/platforms/android-34/android.jar"
+          test -x "$SDK/build-tools/34.0.0/aapt2"
+          test -x "$SDK/platform-tools/adb"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
