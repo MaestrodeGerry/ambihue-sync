@@ -1,0 +1,94 @@
+name: AmbiHue Sync Boost APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/brightness-boost.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-boost:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_NAME: '0.8.0-boost.1'
+      VERSION_CODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply source changes
+        run: |
+          python3 - <<'PYTHON'
+          #!/usr/bin/env python3
+          """Apply Brightness Boost to the inspected AmbiHue Sync 0.8.0 source layout.
+          Run from the root of an upstream checkout. Refuses unexpected source contents.
+          """
+          from pathlib import Path
+          import sys
+
+          ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else '.').resolve()
+          K = 'android/app/src/main/java/io/github/doc_clemens/ambihue/'
+          A = 'android/app/src/main/'
+          old_rgb = 'out[id] = floatArrayOf((r * brightness).coerceIn(0f, 1f), (g * brightness).coerceIn(0f, 1f), (b * brightness).coerceIn(0f, 1f))'
+          new_rgb = '''// Above 100%, limit all channels by the same factor to retain RGB ratios.
+                      val gain = if (brightness > 1f) {
+                          val peak = maxOf(0f, r, g, b)
+                          if (peak > 0f) minOf(brightness, 1f / peak) else brightness
+                      } else brightness
+                      out[id] = floatArrayOf((r * gain).coerceIn(0f, 1f), (g * gain).coerceIn(0f, 1f), (b * gain).coerceIn(0f, 1f))'''
+          changes = {
+              K + 'Mapper.kt': [(old_rgb, new_rgb)],
+              K + 'WebConfig.kt': [
+                  ('j.getDouble("brightness").toFloat().coerceIn(0.05f, 1f)', 'j.getDouble("brightness").toFloat().takeIf { it.isFinite() }?.coerceIn(0.05f, 3f) ?: 1f'),
+                  ('const val PORT = 8099', 'const val PORT = 8100'),
+              ],
+              A + 'assets/web/index.html': [
+                  ('slider("brightness", T("Helligkeit", "Brightness"), 10, 100, 5,', 'slider("brightness", T("Helligkeit / Boost", "Brightness / Boost"), 10, 300, 5,'),
+              ],
+              'android/app/build.gradle.kts': [
+                  ('applicationId = "io.github.doc_clemens.ambihue"', 'applicationId = "io.github.doc_clemens.ambihue.boost"'),
+              ],
+              A + 'AndroidManifest.xml': [
+                  ('android:label="@string/app_name"', 'android:label="AmbiHue Sync Boost"'),
+              ],
+          }
+
+          def apply():
+              pending = {}
+              for name, edits in changes.items():
+                  path = ROOT / name
+                  src = path.read_text(encoding='utf-8')
+                  for before, after in edits:
+                      count = src.count(before)
+                      if count != 1:
+                          raise SystemExit(f'Source differs from inspected version: {name}, expected one match, got {count}: {before!r}')
+                      src = src.replace(before, after, 1)
+                  pending[path] = src
+              for path, src in pending.items():
+                  path.write_text(src, encoding='utf-8')
+                  print('Patched', path.relative_to(ROOT))
+
+          if __name__ == '__main__':
+              apply()
+          PYTHON
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK 34
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile signed debug APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+      - name: Prepare APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk AmbiHueSync-Boost.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AmbiHueSync-Boost-APK
+          path: AmbiHueSync-Boost.apk
+          if-no-files-found: error
